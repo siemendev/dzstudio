@@ -20,6 +20,7 @@ block becomes a group named after the block, new objects placed without loot, th
             "plugins": {} }
         ],
         "loot": { "placeWithLoot": false, "hidden": false, "locked": false, "projectId": null, "writtenTypes": [] },
+        "target": "pc",
         "plugins": {}
       },
       "view": { "camera": { "pos": [4500.0, 340.0, 10180.0], "heading": 45.0, "pitch": -20.0 } }
@@ -44,6 +45,8 @@ block becomes a group named after the block, new objects placed without loot, th
     `projectId` and `writtenTypes` are kept for files that came from older versions. Loot itself is not switched per
     project: dzStudio edits it wherever it can read the base's loot files. An `enabled` written by an older version is
     read without effect and not written again.
+  - `target` — where the project's server runs: `"pc"` for a PC server, whose catalogue also offers the classes of
+    the loaded mods. Missing (or any other value) means a console server, the catalogue only offers what spawns there.
   - `plugins` — per-project data of plugins by plugin name.
 - `view` — `camera`: `pos` `[x, y, z]`, `heading` and `pitch` in degrees.
 

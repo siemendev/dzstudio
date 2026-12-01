@@ -1578,7 +1578,7 @@ class DZS_PlacementPlugin : DZS_Plugin
 		DZS_CatalogApi cat = DZS_CatalogApi.Get();
 		string name;
 		inst.GetField(id, DZS_Obj.NAME, name);
-		if (!cat || !cat.InCatalog(name))
+		if (!cat || !cat.CanTake(name))
 		{
 			if (inHand)
 				return false;
@@ -1611,12 +1611,21 @@ class DZS_PlacementPlugin : DZS_Plugin
 		if (t != "" && cat.InCatalog(t))
 			return t;
 		string shape = o.GetShapeName();
+		string withExt = shape + ".p3d";
+		if (shape != "")
+		{
+			if (cat.InCatalog(shape))
+				return shape;
+			if (shape.IndexOf(".p3d") < 0 && cat.InCatalog(withExt))
+				return withExt;
+		}
+		if (t != "" && cat.CanTake(t))
+			return t;
 		if (shape == "")
 			return "";
-		if (cat.InCatalog(shape))
+		if (cat.CanTake(shape))
 			return shape;
-		string withExt = shape + ".p3d";
-		if (shape.IndexOf(".p3d") < 0 && cat.InCatalog(withExt))
+		if (shape.IndexOf(".p3d") < 0 && cat.CanTake(withExt))
 			return withExt;
 		return "";
 	}
@@ -3010,7 +3019,7 @@ class DZS_PlacementPlugin : DZS_Plugin
 			string pn;
 			inst.GetField(m_MenuObjId, DZS_Obj.NAME, pn);
 			DZS_CatalogApi pcat = DZS_CatalogApi.Get();
-			if (!pcat || !pcat.InCatalog(pn))
+			if (!pcat || !pcat.CanTake(pn))
 			{
 				de = DZS_Texts.Fmt("placement.notInCatalog", Shown(pn));
 				en = de;
@@ -5446,9 +5455,9 @@ class DZS_PlacementPlugin : DZS_Plugin
 				string pn;
 				inst.GetField(placedId, DZS_Obj.NAME, pn);
 				DZS_CatalogApi pcat = DZS_CatalogApi.Get();
-				if (pcat && pcat.InCatalog(pn) && tool)
+				if (pcat && pcat.CanTake(pn) && tool)
 					text = DZS_Texts.Fmt("placement.takeOverTool", Shown(pn));
-				else if (pcat && pcat.InCatalog(pn))
+				else if (pcat && pcat.CanTake(pn))
 					text = DZS_Texts.Fmt("placement.takeOver", Shown(pn), "Alt");
 				else
 					text = DZS_Texts.Fmt("placement.notInCatalog", Shown(pn));

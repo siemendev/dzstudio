@@ -353,6 +353,7 @@ class DZS_CatalogPanel : DZS_PanelContent
 	protected float m_TreeContentH;
 	protected float m_TreeViewH;
 	protected string m_TreeShown = "-";
+	protected int m_TreeRev = -1;
 	protected Widget m_ListLine;
 	protected Widget m_ListClip;
 	protected ref DZS_Hit m_ListHit;
@@ -487,10 +488,11 @@ class DZS_CatalogPanel : DZS_PanelContent
 	// Lays the tree out from y; returns the height it takes.
 	protected float LayoutTree(float y)
 	{
-		if (m_TreeRows.Count() != m_P.RowKeys().Count())
+		if (m_TreeRows.Count() != m_P.RowKeys().Count() || m_TreeRev != m_P.m_Store.m_GroupRev)
 			RebuildTree();
-		if (m_TreeGroups.Count() != m_P.m_Store.m_Groups.Count())
+		if (m_TreeGroups.Count() != m_P.m_Store.m_Groups.Count() || m_TreeRev != m_P.m_Store.m_GroupRev)
 			RebuildTreeGroups();
+		m_TreeRev = m_P.m_Store.m_GroupRev;
 		string cat = m_P.m_Cat;
 		string group = m_P.m_Group;
 		bool open = m_P.HasGroups(cat);
@@ -686,6 +688,7 @@ class DZS_CatalogPanel : DZS_PanelContent
 			m_Empty.Update(dt);
 		}
 		ClampScroll();
+		DZS_CatTile hovered = null;
 		int first = Math.Floor(m_Scroll / rowH);
 		int visible = Math.Ceil(m_ListH / rowH) + 1;
 		while (m_Rows.Count() < visible)
@@ -707,9 +710,12 @@ class DZS_CatalogPanel : DZS_PanelContent
 			row.m_Off = m_P.IsOffNow(e);
 			row.SetPhoto(m_P.PhotoOf(e));
 			row.m_Loading = m_P.PhotoPending(e);
+			if (row.IsHovered())
+				hovered = row;
 			row.Place(0, idx * rowH - m_Scroll, m_W);
 			row.Refresh(m_P.SubText(e), dt);
 		}
+		m_P.Hover(hovered);
 		float total = n * rowH;
 		bool bar = total > m_ListH && !empty;
 		m_ScrollBar.Show(bar);

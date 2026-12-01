@@ -52,6 +52,8 @@ class DZS_CatalogApi : Managed
 	bool ModelLoadable(string path) { return false; }
 	// Whether the catalog offers this class or model path (case-insensitive).
 	bool InCatalog(string name) { return false; }
+	// Whether the hand can take it: in the catalog, or in a PC project any class or model the game knows.
+	bool CanTake(string name) { return InCatalog(name); }
 	// Name shown in the catalog (game name, list name or readable class name).
 	string ShownName(string name) { return name; }
 	// Whether another object of the catalog carries the same game name.

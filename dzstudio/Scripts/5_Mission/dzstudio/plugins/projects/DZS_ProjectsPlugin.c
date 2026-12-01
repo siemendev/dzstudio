@@ -302,6 +302,9 @@ class DZS_ProjectsPlugin : DZS_Plugin
 	// a .dze read for a new project, waiting for the project to load
 	protected ref DZS_DzeImport m_ImportNew;
 	protected ref DZS_DzeImport m_ImportAsk;
+	// target of the project the next GoNew creates ("pc" or "")
+	protected string m_NewTarget;
+	protected bool m_BadgeShown;
 	// the end of a save started with then "notify": (bool saved)
 	ref ScriptInvoker m_SaveNotified = new ScriptInvoker();
 
@@ -345,6 +348,12 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		ui.AddMenuEntry("project", "projects.new", 100);
 		ui.AddMenuEntry("project", "projects.browse", 110);
 		ui.AddMenuEntry("project", "projects.saveAs", 210);
+		ui.RegisterAction("projects", "projects.settings", "Projekteinstellungen …", "Project settings …", null, m_Actions);
+		ui.SetGroup("projects.settings", "projects");
+		ui.SetWhen("projects.settings", "scene");
+		ui.AddMenuEntry("project", "projects.settings", 220);
+		ui.RegisterAction("projects", "projects.targetPc", "Projekt auf PC umstellen", "Switch the project to PC", null, m_Actions);
+		ui.SetListed("projects.targetPc", false);
 		ui.AddMenuEntry("project", "projects.home", 600);
 		ui.AddMenuEntry("project", "projects.quit", 610);
 		DZS_Settings st = m_Kernel.GetSettings();
@@ -719,6 +728,8 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		}
 		if (id == "projects.exportDze")
 			return m_Open != null && !IsHome() && Shown() != null;
+		if (id == "projects.settings" || id == "projects.targetPc")
+			return Shown() != null && m_Open != null && !IsHome();
 		if (id == "projects.new" || id == "projects.browse")
 		{
 			if (IsHome())
@@ -745,6 +756,10 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			OpenDzeDialog(true);
 		else if (id == "projects.exportDze")
 			OpenDzeExportDialog(DZS_DzeExportDialog.s_LastRel, "");
+		else if (id == "projects.settings")
+			OpenSettingsDialog();
+		else if (id == "projects.targetPc")
+			SetTarget(true);
 		else if (id == "projects.home")
 			Leave("home", "", "");
 		else if (id == "projects.quit")
@@ -766,6 +781,44 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			return;
 		DZS_NewProjectDialog d = new DZS_NewProjectDialog(this, mapKey);
 		d.Open();
+	}
+
+	void OpenSettingsDialog()
+	{
+		DZS_ProjectSettingsDialog d = new DZS_ProjectSettingsDialog(this, DZS_Target.IsPc(Shown()));
+		d.Open();
+	}
+
+	// The project's target as one undoable step; the catalogue follows it.
+	void SetTarget(bool pc)
+	{
+		DZS_Instance inst = Shown();
+		if (!inst || DZS_Target.IsPc(inst) == pc)
+			return;
+		DZS_OpBuilder b = inst.BeginOperation("projects:edit", 1);
+		if (pc)
+			b.SetField(DZS_PROJECT_ID, DZS_Target.FIELD, DZS_Target.PC);
+		else
+			b.ClearField(DZS_PROJECT_ID, DZS_Target.FIELD);
+		DZS_SubmitResult r;
+		if (pc)
+			r = b.Commit("Server läuft auf PC (mit Mods)", "Server runs on PC (with mods)");
+		else
+			r = b.Commit("Server läuft auf Konsole", "Server runs on console");
+		DZS_Log.Info("projects: target " + DZS_Str.Bool(pc) + " (pc) ok " + r.Ok());
+	}
+
+	// "PC project" in the top bar while a PC project is shown; a click opens the project settings.
+	protected void UpdateBadge()
+	{
+		bool pc = !IsHome() && DZS_Target.IsPc(Shown());
+		if (pc == m_BadgeShown)
+			return;
+		m_BadgeShown = pc;
+		if (pc)
+			m_Kernel.GetScreen().SetTopBadge(DZS_Texts.Pick("PC-Projekt", "PC project"), "projects.settings", DZS_Texts.Pick("Server läuft auf PC (mit Mods) — wer mitarbeitet, braucht dieselben Mods · Projekteinstellungen öffnen", "Server runs on PC (with mods) — everyone editing needs the same mods · open the project settings"));
+		else
+			m_Kernel.GetScreen().SetTopBadge("", "", "");
 	}
 
 	void OpenDzeDialog(bool intoOpen)
@@ -1675,6 +1728,8 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		else if (pf.m_ProjectIdBad && !pf.m_LootEnabled)
 			issues.Add(DZS_Issue.WARNING, "project.loot.projectId ist ungültig", "project.loot.projectId is invalid");
 		pfields.Set("lootProjectId", pid);
+		if (pf.m_Target != "")
+			pfields.Set(DZS_Target.FIELD, pf.m_Target);
 		array<ref DZS_Companion> pcomp = new array<ref DZS_Companion>();
 		pcomp.Insert(new DZS_Companion(DZS_LocalStore.GROUP_PLUGINS, 1, pf.m_Plugins));
 		b.Create(DZS_KIND_PROJECT, "", "", pfields, false, false, pcomp, DZS_PROJECT_ID);
@@ -2313,8 +2368,9 @@ class DZS_ProjectsPlugin : DZS_Plugin
 
 	// ---- new project ----
 
-	void RequestNew(string name, string mapKey)
+	void RequestNew(string name, string mapKey, string target = "")
 	{
+		m_NewTarget = target;
 		Leave("new", name, mapKey);
 	}
 
@@ -2330,7 +2386,8 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			view = CameraView();
 		}
 		string groupName = DZS_Texts.Get("core.group.objects");
-		string folder = DZS_LocalStore.NewProject(name, mapKey, view, "objects.json", groupName);
+		string folder = DZS_LocalStore.NewProject(name, mapKey, view, "objects.json", groupName, m_NewTarget);
+		m_NewTarget = "";
 		Touch(folder, "opened");
 		if (DZS_Maps.WorldOf(mapKey) != m_World)
 		{
@@ -3199,7 +3256,9 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		inst.GetCompanion(DZS_PROJECT_ID, DZS_LocalStore.GROUP_PLUGINS, pv, pplugins);
 		pplugins = DZS_ProjectSections.Merge(inst, pplugins);
 		array<string> none = new array<string>();
-		b.m_ProjectPart = DZS_ProjectFile.ProjectPart(entries, lp == "true", lh == "true", ll == "true", "", none, none, true, pplugins);
+		string target;
+		inst.GetField(DZS_PROJECT_ID, DZS_Target.FIELD, target);
+		b.m_ProjectPart = DZS_ProjectFile.ProjectPart(entries, lp == "true", lh == "true", ll == "true", "", none, none, true, pplugins, target);
 		b.m_Build = DZS_ProjectBuild.Make(m_Kernel, inst, m_Open.m_Name, m_Open.m_MapKey, noLoot, false);
 		b.m_Build.m_KeepSlug = m_Open.m_Folder.IndexOf("@") == 0 || m_Open.m_Provider == "shared";
 		b.m_Build.StampGen(b.m_Gen);
@@ -3526,6 +3585,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		if (m_StartPending)
 			AfterStart();
 		m_Now += dt;
+		UpdateBadge();
 		UpdateQueuedSave();
 		if (m_Home && IsHome())
 			m_Home.Update(dt);

@@ -212,6 +212,8 @@ class DZS_PFData : Managed
 	string m_ProjectId;
 	bool m_ProjectIdBad;
 	string m_Plugins;
+	// "pc" for a PC project (DZS_Target), "" for a console project
+	string m_Target;
 	bool m_HasCamera;
 	vector m_CamPos;
 	float m_Heading;
@@ -523,7 +525,7 @@ class DZS_ProjectFile
 	protected static void ReadProject(DZS_SrcDoc doc, DZS_SrcNode proj, DZS_PFData d)
 	{
 		DupWarnings(proj, "project.", d.m_Issues);
-		array<string> known2 = {"groups", "loot", "plugins"};
+		array<string> known2 = {"groups", "loot", "target", "plugins"};
 		UnknownHints(proj, "project.", known2, d.m_Issues);
 		DZS_SrcNode groups = proj.Get("groups");
 		if (!groups || !groups.IsArr())
@@ -643,6 +645,11 @@ class DZS_ProjectFile
 		else
 			d.m_Issues.Add(DZS_Issue.WARNING, "project.loot fehlt", "project.loot is missing");
 		d.m_Plugins = PluginEntries(doc, proj.Get("plugins"));
+		DZS_SrcNode tg = proj.Get("target");
+		if (tg && tg.IsStr() && tg.m_Str == DZS_Target.PC)
+			d.m_Target = DZS_Target.PC;
+		else if (tg && !(tg.IsStr() && tg.m_Str == "console"))
+			d.m_Issues.Add(DZS_Issue.HINT, "project.target ist weder \"pc\" noch \"console\" — Konsole gilt", "project.target is neither \"pc\" nor \"console\" — console counts");
 	}
 
 	protected static DZS_PFObject ReadObjectEntry(DZS_SrcNode o, string path, DZS_Issues issues)
@@ -814,8 +821,9 @@ class DZS_ProjectFile
 	}
 
 	// The project part, from "{" to its closing "}" (no comma); depends only on the project state. originals "" =
-	// null; namesOnly for a provider's manifest (no projectId, no original texts).
-	static string ProjectPart(array<string> groupEntries, bool lootPlace, bool lootHidden, bool lootLocked, string projectId, array<string> writtenTypes, array<string> originals, bool namesOnly, string pluginEntries)
+	// null; namesOnly for a provider's manifest (no projectId, no original texts). target "pc" is written, a console
+	// project has no field.
+	static string ProjectPart(array<string> groupEntries, bool lootPlace, bool lootHidden, bool lootLocked, string projectId, array<string> writtenTypes, array<string> originals, bool namesOnly, string pluginEntries, string target = "")
 	{
 		string s = "{\n";
 		if (groupEntries.Count() == 0)
@@ -869,6 +877,8 @@ class DZS_ProjectFile
 			s += I(3) + "]\n";
 		}
 		s += I(2) + "},\n";
+		if (target == DZS_Target.PC)
+			s += I(2) + "\"target\": " + DZS_TextForm.Str(target) + ",\n";
 		s += I(2) + "\"plugins\": " + Plugins(pluginEntries, 2) + "\n";
 		s += I(1) + "}";
 		return s;

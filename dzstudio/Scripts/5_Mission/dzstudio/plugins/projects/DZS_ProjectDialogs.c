@@ -64,10 +64,77 @@ class DZS_NameDialog : DZS_Dialog
 	}
 }
 
+// "Server runs on: Console | PC (with mods)" — the project's target (DZS_Target), two chips side by side.
+class DZS_TargetChoice : Managed
+{
+	protected TextWidget m_Label;
+	protected TextWidget m_Info;
+	ref DZS_Chip m_Console;
+	ref DZS_Chip m_Pc;
+	bool m_IsPc;
+
+	void DZS_TargetChoice(Widget parent, bool pc)
+	{
+		m_Label = DZS_W.Text(parent, DZS_Font.LABEL, 10, DZS_Color.Get("textQuiet"));
+		m_Label.SetText(DZS_Texts.Upper(DZS_Texts.Pick("Server läuft auf", "Server runs on")));
+		m_Console = new DZS_Chip(parent, "console", DZS_Texts.Pick("Konsole", "Console"));
+		m_Pc = new DZS_Chip(parent, DZS_Target.PC, DZS_Texts.Pick("PC (mit Mods)", "PC (with mods)"));
+		m_Console.m_OnClick.Insert(OnChip);
+		m_Pc.m_OnClick.Insert(OnChip);
+		m_Info = DZS_W.Text(parent, DZS_Font.READ, 13, DZS_Color.Get("textMuted"));
+		Set(pc);
+	}
+
+	void Set(bool pc)
+	{
+		m_IsPc = pc;
+		m_Console.SetOn(!pc);
+		m_Pc.SetOn(pc);
+		if (pc)
+			m_Info.SetText(DZS_Texts.Pick("Katalog auch mit Objekten aus Mods", "Catalogue with objects from mods too"));
+		else
+			m_Info.SetText(DZS_Texts.Pick("Katalog nur mit Objekten, die auf Konsole spawnen", "Catalogue only with objects that spawn on console"));
+	}
+
+	void OnChip(DZS_Chip c)
+	{
+		Set(c == m_Pc);
+	}
+
+	string Target()
+	{
+		if (m_IsPc)
+			return DZS_Target.PC;
+		return "";
+	}
+
+	// Lays the choice out from y; returns the height it takes.
+	float Place(float y, float width)
+	{
+		DZS_W.Place(m_Label, 0, y, width, DZS_Scale.Px(14));
+		float cy = y + DZS_Scale.Px(18);
+		float half = (width - DZS_Scale.Px(4)) / 2;
+		m_Console.Place(0, cy, half);
+		m_Pc.Place(half + DZS_Scale.Px(4), cy, half);
+		cy += DZS_Chip.Height() + DZS_Scale.Px(6);
+		DZS_W.Place(m_Info, 0, cy, width, DZS_Scale.Px(20));
+		return cy + DZS_Scale.Px(20) - y;
+	}
+
+	void Destroy()
+	{
+		if (m_Console.m_Hit)
+			m_Console.m_Hit.Destroy();
+		if (m_Pc.m_Hit)
+			m_Pc.m_Hit.Destroy();
+	}
+}
+
 class DZS_NewProjectDialog : DZS_NameDialog
 {
 	protected DZS_ProjectsPlugin m_P;
 	protected string m_Map;
+	protected ref DZS_TargetChoice m_Target;
 
 	void DZS_NewProjectDialog(DZS_ProjectsPlugin p, string mapKey)
 	{
@@ -81,6 +148,18 @@ class DZS_NewProjectDialog : DZS_NameDialog
 		SetupName(tx124, tx125, tx126, tx127, "create", tx128);
 	}
 
+	override void BuildContent(Widget inner)
+	{
+		super.BuildContent(inner);
+		m_Target = new DZS_TargetChoice(inner, false);
+	}
+
+	override float LayoutContent(float width)
+	{
+		float y = super.LayoutContent(width) + DZS_Scale.Px(6);
+		return y + m_Target.Place(y, width);
+	}
+
 	override void OnFoot(string tag)
 	{
 		if (tag == "create")
@@ -88,13 +167,64 @@ class DZS_NewProjectDialog : DZS_NameDialog
 			string name = Value();
 			if (!DZS_Names.ValidProjectName(name))
 				return;
+			string target = m_Target.Target();
 			Close();
-			DZS_Log.Info("new project dialog: create '" + name + "' on " + m_Map);
-			m_P.RequestNew(name, m_Map);
+			DZS_Log.Info("new project dialog: create '" + name + "' on " + m_Map + ", target '" + target + "'");
+			m_P.RequestNew(name, m_Map, target);
 			return;
 		}
 		DZS_Log.Info("new project dialog: " + tag);
 		Close();
+	}
+
+	override void OnClosed()
+	{
+		if (m_Target)
+			m_Target.Destroy();
+		super.OnClosed();
+	}
+}
+
+// Project settings: what belongs to the open project rather than to the user (the target).
+class DZS_ProjectSettingsDialog : DZS_Dialog
+{
+	protected DZS_ProjectsPlugin m_P;
+	protected bool m_WasPc;
+	protected ref DZS_TargetChoice m_Target;
+
+	void DZS_ProjectSettingsDialog(DZS_ProjectsPlugin p, bool pc)
+	{
+		m_P = p;
+		m_WasPc = pc;
+		Setup(SMALL, DZS_Texts.Pick("Projekt", "Project"), DZS_Texts.Pick("Projekteinstellungen", "Project settings"), true);
+		AddFootButton("cancel", DZS_Texts.Get("core.dialog.cancel"), "side");
+		AddFootButton("apply", DZS_Texts.Pick("Übernehmen", "Apply"), "main");
+	}
+
+	override void BuildContent(Widget inner)
+	{
+		m_Target = new DZS_TargetChoice(inner, m_WasPc);
+		AddFootFocus();
+	}
+
+	override float LayoutContent(float width)
+	{
+		return m_Target.Place(0, width);
+	}
+
+	override void OnFoot(string tag)
+	{
+		bool pc = m_Target.m_IsPc;
+		Close();
+		if (tag == "apply" && pc != m_WasPc)
+			m_P.SetTarget(pc);
+	}
+
+	override void OnClosed()
+	{
+		if (m_Target)
+			m_Target.Destroy();
+		super.OnClosed();
 	}
 }
 

@@ -1,6 +1,5 @@
 // Local entities of classes, made like the game's own item preview (at 0 0 0, no physics, no simulation), a few
-// per frame: they give the size of a model (dimensions). The game draws its 3D preview widget only as a top-level
-// widget and then under every surface of the editor, so tiles show the placeholder instead (see the build plan).
+// per frame: they give the size of a model (dimensions) and the hover preview (DZS_CatHoverPreview).
 class DZS_CatPreviews : Managed
 {
 	static const int PER_FRAME = 2;
@@ -40,9 +39,12 @@ class DZS_CatPreviews : Managed
 		if (m_Failed.Contains(e.m_Low) || m_Budget <= 0)
 			return null;
 		m_Budget--;
-		ent = EntityAI.Cast(GetGame().CreateObjectEx(e.m_Key, "0 0 0", ECE_LOCAL | ECE_CREATEPHYSICS | ECE_TRACE));
+		Object made = GetGame().CreateObjectEx(e.m_Key, "0 0 0", ECE_LOCAL | ECE_CREATEPHYSICS | ECE_TRACE);
+		ent = EntityAI.Cast(made);
 		if (!ent)
 		{
+			if (made)
+				GetGame().ObjectDelete(made);
 			m_Failed.Set(e.m_Low, true);
 			return null;
 		}
@@ -80,6 +82,72 @@ class DZS_CatPreviews : Managed
 	}
 }
 
+// The 3D look at an entry without a picture (PC projects): the game draws its preview widget only top-level and
+// under every surface of the editor, never inside a tile, so it floats over the scene beside the hovered tile.
+// -dzsNoLive switches it off.
+class DZS_CatHoverPreview : Managed
+{
+	static const float SIZE = 220;
+	static bool s_On = true;
+
+	protected ItemPreviewWidget m_W;
+	protected EntityAI m_Shown;
+
+	void DZS_CatHoverPreview()
+	{
+		m_W = ItemPreviewWidget.Cast(DZS_W.Make("dzstudio/gui/layouts/dzs_preview.layout", null));
+		if (m_W)
+			m_W.Show(false);
+	}
+
+	// Beside the tile's right edge, vertically centred on it; null hides.
+	void Set(EntityAI ent, DZS_CatTile tile)
+	{
+		if (!m_W)
+			return;
+		if (!ent || !tile || !s_On)
+		{
+			Hide();
+			return;
+		}
+		if (ent != m_Shown)
+		{
+			m_Shown = ent;
+			m_W.SetItem(ent);
+			m_W.SetView(ent.GetViewIndex());
+			m_W.SetModelPosition(Vector(0, 0, 0.5));
+			DZS_Log.Info("catalog: hover preview " + ent.GetType());
+		}
+		float tx, ty, tw, th;
+		tile.GetWidget().GetScreenPos(tx, ty);
+		tile.GetWidget().GetScreenSize(tw, th);
+		float size = DZS_Scale.Px(SIZE);
+		int sw, sh;
+		GetScreenSize(sw, sh);
+		float y = Math.Clamp(ty + th / 2 - size / 2, DZS_Scale.Px(48), sh - size - DZS_Scale.Px(36));
+		DZS_W.Place(m_W, tx + tw + DZS_Scale.Px(16), y, size, size);
+		m_W.Show(true);
+	}
+
+	// Lets go of the entity too: it may be deleted (DZS_CatPreviews.KEEP).
+	void Hide()
+	{
+		if (!m_W)
+			return;
+		if (m_Shown)
+			m_W.SetItem(null);
+		m_Shown = null;
+		m_W.Show(false);
+	}
+
+	void Destroy()
+	{
+		Hide();
+		if (m_W)
+			m_W.Unlink();
+	}
+}
+
 class DZS_CatTileOwner : Managed
 {
 	void OnTileClick(DZS_CatTile t, int button) {}
@@ -105,6 +173,8 @@ class DZS_CatTile : DZS_HitListener
 	protected Widget m_ImgBg;
 	protected ImageWidget m_Photo;
 	protected ImageWidget m_Place;
+	protected Widget m_BadgeBg;
+	protected TextWidget m_BadgeText;
 	protected ref array<Widget> m_Wait;
 	protected ImageWidget m_Warn;
 	protected TextWidget m_Name;
@@ -141,6 +211,11 @@ class DZS_CatTile : DZS_HitListener
 		m_ImgBg = DZS_W.Panel(f, DZS_Color.Get("imageBg"));
 		m_Photo = DZS_W.Icon(f, "image", ARGB(255, 255, 255, 255));
 		m_Place = DZS_W.Icon(f, "package", DZS_Color.Get("textQuiet"));
+		if (form != "small")
+		{
+			m_BadgeBg = DZS_W.Panel(f, DZS_Color.Get("accent"));
+			m_BadgeText = DZS_W.Text(f, DZS_Font.LABELBOLD, 9, DZS_Color.Get("surface"), true);
+		}
 		m_Wait = new array<Widget>();
 		for (int i = 0; i < 4; i++)
 			m_Wait.Insert(DZS_W.Panel(f, DZS_Color.Get("blockEmpty")));
@@ -176,6 +251,10 @@ class DZS_CatTile : DZS_HitListener
 	}
 
 	bool IsShown() { return m_Hit.m_W.IsVisible(); }
+
+	Widget GetWidget() { return m_Hit.m_W; }
+
+	bool IsHovered() { return m_Hit.m_Hover; }
 
 	void Bind(DZS_CatEntry e)
 	{
@@ -258,6 +337,13 @@ class DZS_CatTile : DZS_HitListener
 		m_ImgSize = Math.Min(iw, ih);
 		DZS_W.Place(m_ImgBg, ix, iy, iw, ih);
 		DZS_W.Place(m_Photo, ix, iy, iw, ih);
+		if (m_BadgeBg)
+		{
+			float bh = DZS_Scale.Px(14);
+			float bw = DZS_Scale.Px(28);
+			DZS_W.Place(m_BadgeBg, ix + DZS_Scale.Px(2), iy + ih - bh - DZS_Scale.Px(2), bw, bh);
+			DZS_W.Place(m_BadgeText, ix + DZS_Scale.Px(2), iy + ih - bh - DZS_Scale.Px(2), bw, bh);
+		}
 		float ps = Math.Min(iw, ih) * 0.5;
 		DZS_W.Place(m_Place, ix + (iw - ps) / 2, iy + (ih - ps) / 2, ps, ps);
 		float bs = Math.Max(DZS_Scale.Px(3), Math.Round(m_ImgSize * 0.12));
@@ -374,6 +460,14 @@ class DZS_CatTile : DZS_HitListener
 		m_Warn.Show(e.m_IsTemplate && e.m_TplMissing > 0);
 		bool photo = m_PhotoPath != "";
 		bool wait = !photo && m_Loading;
+		if (m_BadgeBg)
+		{
+			bool badge = e.m_Badge != "";
+			m_BadgeBg.Show(badge);
+			m_BadgeText.Show(badge);
+			if (badge)
+				m_BadgeText.SetText(e.m_Badge);
+		}
 		m_Photo.Show(photo);
 		m_Place.Show(!photo && !wait);
 		if (e.m_Icon != "")

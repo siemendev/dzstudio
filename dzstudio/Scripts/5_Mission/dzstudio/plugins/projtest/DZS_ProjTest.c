@@ -255,7 +255,15 @@ class DZS_ProjTest : DZS_Plugin
 			string npMap = "chernarus";
 			if (a.Count() > 2)
 				npMap = a[2];
-			pp0.RequestNew(a[1], npMap);
+			string npTarget = "";
+			if (a.Count() > 3)
+				npTarget = a[3];
+			pp0.RequestNew(a[1], npMap, npTarget);
+			return;
+		}
+		if (c == "target")
+		{
+			pp0.SetTarget(a.Count() > 1 && a[1] == DZS_Target.PC);
 			return;
 		}
 		if (c == "spawns")

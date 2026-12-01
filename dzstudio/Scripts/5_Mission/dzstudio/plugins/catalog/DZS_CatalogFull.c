@@ -340,11 +340,14 @@ class DZS_CatalogFull : DZS_CatFilterOwner
 	}
 
 	// One row per group, built once the list has named its groups.
+	protected int m_GroupRev = -1;
+
 	protected void EnsureGroupRows()
 	{
 		array<ref DZS_CatGroup> groups = m_P.m_Store.m_Groups;
-		if (m_GroupRows.Count() == groups.Count())
+		if (m_GroupRows.Count() == groups.Count() && m_GroupRev == m_P.m_Store.m_GroupRev)
 			return;
+		m_GroupRev = m_P.m_Store.m_GroupRev;
 		foreach (DZS_CatFilterRow old : m_GroupRows)
 			old.m_Hit.Destroy();
 		m_GroupRows.Clear();
@@ -595,7 +598,7 @@ class DZS_CatalogFull : DZS_CatFilterOwner
 				DZS_W.Place(m_KindHead, 0, y, fwid, DZS_Scale.Px(18));
 				y += DZS_Scale.Px(22);
 			}
-			bool show = fr.m_Key != "templates" || hasTemplates;
+			bool show = (fr.m_Key != "templates" || hasTemplates) && (fr.m_Key != DZS_CatalogStore.MODS || m_P.HasMods());
 			fr.Show(show);
 			if (!show)
 				continue;
@@ -839,7 +842,10 @@ class DZS_CatalogFull : DZS_CatFilterOwner
 			m_DetailEntity = m_P.m_Previews.Get(e);
 		m_DetailPhoto.Show(photo != "");
 		m_DetailPlace.Show(photo == "");
-		DZS_W.SetIcon(m_DetailPlace, DZS_CatalogPlugin.CategoryIcon(e.m_Cat));
+		if (e.m_Icon != "")
+			DZS_W.SetIcon(m_DetailPlace, e.m_Icon);
+		else
+			DZS_W.SetIcon(m_DetailPlace, DZS_CatalogPlugin.CategoryIcon(e.m_Cat));
 		float cy = y + ih + DZS_Scale.Px(10);
 		DZS_W.FitText(m_DetailName, e.m_Name, w);
 		DZS_W.Place(m_DetailName, x, cy, w, DZS_Scale.Px(30));
@@ -886,7 +892,11 @@ class DZS_CatalogFull : DZS_CatFilterOwner
 		}
 		else
 		{
-			if (e.m_Cat == "lights")
+			if (e.m_Badge == "MOD")
+				values.Insert(DZS_Texts.Get("catalog.fact.mod"));
+			else if (e.m_Badge != "")
+				values.Insert(DZS_Texts.Get("catalog.fact.pcOnly"));
+			else if (e.m_Cat == "lights")
 				values.Insert(DZS_Texts.Get("catalog.fact.light"));
 			else
 				values.Insert(DZS_Texts.Get("catalog.fact.spawns"));

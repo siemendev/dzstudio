@@ -359,7 +359,7 @@ class DZS_LocalStore
 	// ---- create ----
 
 	// A new project file: one empty spawner group (block id from groupFile's stem) named groupName.
-	static array<string> NewFile(string name, string mapKey, string viewPart, string groupFile, string groupName)
+	static array<string> NewFile(string name, string mapKey, string viewPart, string groupFile, string groupName, string target = "")
 	{
 		string id = DZS_ProjectV2.GroupId(DZS_ProjectV2.StemOf(groupFile));
 		DZS_Json root = DZS_ProjectV2.Empty(mapKey, name);
@@ -383,17 +383,17 @@ class DZS_LocalStore
 		string first = colors[0];
 		entries.Insert(DZS_ProjectFile.GroupEntry(id, groupName, first, false, false, 0, none, "[]", "block"));
 		array<string> noTypes = new array<string>();
-		string proj = DZS_ProjectFile.ProjectPart(entries, false, false, false, "", noTypes, noTypes, true, "[]");
+		string proj = DZS_ProjectFile.ProjectPart(entries, false, false, false, "", noTypes, noTypes, true, "[]", target);
 		return DZS_ProjectFile.ComposeV2(root, name, mapKey, "vanilla", proj, viewPart);
 	}
 
-	static string NewProject(string name, string mapKey, string viewPart, string groupFile, string groupName)
+	static string NewProject(string name, string mapKey, string viewPart, string groupFile, string groupName, string target = "")
 	{
 		EnsureRoot();
 		string folder = FolderFor(name);
-		array<string> chunks = NewFile(name, mapKey, viewPart, groupFile, groupName);
+		array<string> chunks = NewFile(name, mapKey, viewPart, groupFile, groupName, target);
 		DZS_Files.Write(File(folder), chunks);
-		DZS_Log.Info("project created: '" + folder + EXT + "', name '" + name + "', map " + mapKey);
+		DZS_Log.Info("project created: '" + folder + EXT + "', name '" + name + "', map " + mapKey + ", target '" + target + "'");
 		return folder;
 	}
 

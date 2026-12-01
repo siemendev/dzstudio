@@ -8,6 +8,7 @@ class DZS_CatalogService : DZS_CatalogApi
 	override string Spelling(string name) { return DZS_ClassDir.Find(name); }
 	override bool ModelLoadable(string path) { return FileExist(path); }
 	override bool InCatalog(string name) { return m_P.m_Store.IsReady() && m_P.m_Store.Find(name) != null && !m_P.m_Store.Find(name).m_IsTemplate; }
+	override bool CanTake(string name) { return InCatalog(name) || (m_P.IsPcProject() && m_P.m_Store.IsReady() && m_P.m_Store.Loose(name) != null); }
 	override string ShownName(string name)
 	{
 		DZS_CatEntry e = m_P.m_Store.Find(name);
@@ -25,6 +26,8 @@ class DZS_CatalogService : DZS_CatalogApi
 	override string IconOf(string name)
 	{
 		DZS_CatEntry e = m_P.m_Store.Find(name);
+		if (e && e.m_Icon != "")
+			return e.m_Icon;
 		if (e)
 			return DZS_CatalogPlugin.CategoryIcon(e.m_Cat);
 		return "package";
@@ -36,7 +39,13 @@ class DZS_CatalogService : DZS_CatalogApi
 			return m_P.m_Hand.m_Key;
 		return "";
 	}
-	override void TakeInHand(string entry) { m_P.TakeInHand(m_P.m_Store.Find(entry)); }
+	override void TakeInHand(string entry)
+	{
+		DZS_CatEntry e = m_P.m_Store.Find(entry);
+		if (!e && m_P.IsPcProject() && m_P.m_Store.IsReady())
+			e = m_P.m_Store.Loose(entry);
+		m_P.TakeInHand(e);
+	}
 	override void DropHand() { m_P.DropHand(); }
 	override void NoteUsed(string entry) { m_P.NoteUsed(entry); }
 	override string SaveTemplate(string name, array<ref DZS_TemplateObject> objects) { return m_P.m_Templates.Save(name, objects); }
@@ -58,6 +67,13 @@ class DZS_CatalogActions : DZS_ActionHandler
 
 	override bool IsActionEnabled(string actionId, out string reasonDe, out string reasonEn) { return m_P.ActionEnabled(actionId, reasonDe, reasonEn); }
 	override void OnAction(string actionId) { m_P.OnAction(actionId); }
+}
+
+class DZS_CatalogKnobs : DZS_MessageListener
+{
+	DZS_CatalogPlugin m_P;
+
+	override void OnMessageButton(string kind) { m_P.OnBannerKnob(kind); }
 }
 
 class DZS_CatalogEsc : DZS_EscHandler
@@ -118,6 +134,19 @@ class DZS_CatalogPlugin : DZS_Plugin
 	protected ref array<DZS_CatEntry> m_LayerScope = new array<DZS_CatEntry>();
 	protected bool m_LayerScoped;
 	protected int m_LayerRev;
+	protected bool m_Pc;
+	protected ref DZS_CatHoverPreview m_Hover;
+	protected float m_HoverAt;
+	// objects of a console project that do not spawn on console: counted in slices after changes
+	protected ref DZS_CatalogKnobs m_Knobs;
+	protected ref array<string> m_CountIds;
+	protected int m_CountAt;
+	protected int m_CountFound;
+	protected int m_CountStamp = -1;
+	protected float m_CountWait;
+	protected int m_NotConsole;
+	protected DZS_Instance m_BannerFor;
+	protected bool m_BannerClosed;
 
 	override string GetName() { return "catalog"; }
 
@@ -129,6 +158,9 @@ class DZS_CatalogPlugin : DZS_Plugin
 		m_Store = new DZS_CatalogStore();
 		m_Templates = new DZS_CatalogTemplates(this);
 		m_Previews = new DZS_CatPreviews();
+		string noLive;
+		if (GetCLIParam("dzsNoLive", noLive))
+			DZS_CatHoverPreview.s_On = false;
 		m_Sources = new array<ref DZS_ImageSource>();
 		m_MenuSources = new array<ref DZS_CatalogMenuSource>();
 		m_PhotoCache = new map<string, string>();
@@ -138,6 +170,8 @@ class DZS_CatalogPlugin : DZS_Plugin
 		m_Kernel.SetService("catalog", m_Service);
 		m_Actions = new DZS_CatalogActions();
 		m_Actions.m_P = this;
+		m_Knobs = new DZS_CatalogKnobs();
+		m_Knobs.m_P = this;
 		DZS_UiRegistry ui = m_Kernel.GetUi();
 		ui.RegisterKeyGroup("catalog", "Katalog", "Catalogue");
 		array<string> kf = {"Ctrl+F"};
@@ -219,6 +253,8 @@ class DZS_CatalogPlugin : DZS_Plugin
 
 	override void OnSessionEnd()
 	{
+		if (m_Hover)
+			m_Hover.Hide();
 		if (m_Previews)
 			m_Previews.Clear();
 		if (m_Full)
@@ -230,9 +266,13 @@ class DZS_CatalogPlugin : DZS_Plugin
 		if (!m_Session)
 			return;
 		m_Previews.NewFrame();
-		if (!m_Store.IsReady())
-			m_Store.Step();
+		if (m_Hover && GetGame().GetTickTime() - m_HoverAt > 0.1)
+			m_Hover.Hide();
+		SyncTarget();
+		if (m_Store.Step())
+			PcChanged();
 		ApplyNames();
+		CountNotConsole(dt);
 		if (m_Store.IsReady() && !m_WasReady)
 		{
 			m_WasReady = true;
@@ -258,6 +298,8 @@ class DZS_CatalogPlugin : DZS_Plugin
 		DZS_Layer lay = DZS_Layers.Current();
 		if (lay && m_Store.IsReady())
 			info.m_Meta = lay.CatalogTitle() + " · " + LayerScope().Count();
+		else if (m_Store.IsReady() && m_Store.PcLoading())
+			info.m_Meta = DZS_Texts.Fmt("catalog.count", m_Store.CountObjects().ToString()) + " · …";
 		else if (m_Store.IsReady())
 			info.m_Meta = DZS_Texts.Fmt("catalog.count", m_Store.CountObjects().ToString());
 		else
@@ -265,6 +307,133 @@ class DZS_CatalogPlugin : DZS_Plugin
 		UpdateHandHint();
 		if (m_Full)
 			m_Full.Update(dt);
+	}
+
+	// ---- PC projects: the catalogue follows the shown project's target ----
+
+	bool IsPcProject() { return m_Pc; }
+
+	protected void SyncTarget()
+	{
+		bool pc = DZS_Target.IsPc(m_Kernel.GetShown());
+		if (pc == m_Pc)
+			return;
+		m_Pc = pc;
+		m_Store.SetPc(pc);
+		DZS_Log.Info("catalog: target " + DZS_Str.Bool(pc) + " (pc)");
+	}
+
+	// PC entries came in or went out.
+	protected void PcChanged()
+	{
+		m_Dirty = true;
+		m_LayerScoped = false;
+		m_NamesPending = true;
+		ForgetPhotos();
+		if (m_Hand && m_Hand.m_Badge != "" && !m_Pc)
+			DropHand();
+		if (m_Cat == DZS_CatalogStore.MODS && !m_Pc)
+			SetCategory("all");
+		m_Panel.ResetScroll();
+		if (m_Full)
+			m_Full.MarkDirty();
+	}
+
+	// A console project with objects that do not spawn on console (a .dze import, a collaborator): a banner with the
+	// number and "Switch the project to PC". Counted a moment after the last change, in slices.
+	protected void CountNotConsole(float dt)
+	{
+		DZS_Instance inst = m_Kernel.GetShown();
+		if (inst != m_BannerFor)
+		{
+			m_BannerFor = inst;
+			m_BannerClosed = false;
+			m_CountIds = null;
+			m_CountStamp = -1;
+			SetNotConsole(0);
+		}
+		if (!inst || m_Pc || !m_Store.IsReady() || m_Store.PcShown())
+		{
+			m_CountIds = null;
+			m_CountStamp = -1;
+			SetNotConsole(0);
+			return;
+		}
+		if (!m_CountIds)
+		{
+			if (m_CountStamp == m_ProjectStamp)
+				return;
+			m_CountWait += dt;
+			if (m_CountWait < 1.0)
+				return;
+			m_CountWait = 0;
+			m_CountStamp = m_ProjectStamp;
+			m_CountIds = new array<string>();
+			array<string> groups = inst.GetGroupIds();
+			foreach (string g : groups)
+			{
+				array<string> kids = inst.GetChildren(g);
+				foreach (string k : kids)
+					m_CountIds.Insert(k);
+			}
+			m_CountAt = 0;
+			m_CountFound = 0;
+		}
+		int end = Math.Min(m_CountIds.Count(), m_CountAt + 4000);
+		for (int i = m_CountAt; i < end; i++)
+		{
+			string id = m_CountIds[i];
+			if (inst.GetKind(id) != DZS_KIND_OBJECT)
+				continue;
+			string name;
+			inst.GetField(id, DZS_Obj.NAME, name);
+			DZS_CatEntry e = m_Store.Find(name);
+			if (!e || e.m_IsTemplate)
+				m_CountFound++;
+		}
+		m_CountAt = end;
+		if (m_CountAt < m_CountIds.Count())
+			return;
+		m_CountIds = null;
+		if (m_CountFound != m_NotConsole)
+			DZS_Log.Info("catalog: " + m_CountFound + " object(s) of the console project do not spawn on console");
+		if (m_CountFound > m_NotConsole)
+			m_BannerClosed = false;
+		SetNotConsole(m_CountFound);
+	}
+
+	protected void SetNotConsole(int n)
+	{
+		m_NotConsole = n;
+		DZS_Screen scr = m_Kernel.GetScreen();
+		if (n == 0 || m_BannerClosed)
+		{
+			if (scr.HasBanner("catalog.notConsole"))
+				scr.HideBanner("catalog.notConsole");
+			return;
+		}
+		string text = DZS_Texts.Get("catalog.notConsole.one");
+		if (n != 1)
+			text = DZS_Texts.Fmt("catalog.notConsole", n.ToString());
+		if (scr.HasBanner("catalog.notConsole") && text == m_BannerText)
+			return;
+		m_BannerText = text;
+		array<string> tags = {"pc", "close"};
+		array<string> labels = new array<string>();
+		labels.Insert(DZS_Texts.Get("catalog.notConsole.toPc"));
+		labels.Insert(DZS_Texts.Get("catalog.notConsole.close"));
+		scr.ShowBannerButtons("catalog.notConsole", 30, "warning", DZS_W.Literal(text), tags, labels, m_Knobs);
+	}
+
+	protected string m_BannerText;
+
+	void OnBannerKnob(string kind)
+	{
+		DZS_Log.Info("catalog: banner knob " + kind);
+		if (kind == "catalog.notConsole:pc")
+			m_Kernel.GetUi().Trigger("projects.targetPc");
+		m_BannerClosed = true;
+		m_Kernel.GetScreen().HideBanner("catalog.notConsole");
 	}
 
 	// ---- layers: the bar offers what the active layer creates ----
@@ -411,7 +580,8 @@ class DZS_CatalogPlugin : DZS_Plugin
 	// Only a category with more than one group opens in the tree.
 	bool HasGroups(string cat)
 	{
-		return m_Store.GroupsOf(cat).Count() > 1;
+		int n = m_Store.GroupsOf(cat).Count();
+		return n > 1 || (n == 1 && cat == DZS_CatalogStore.MODS);
 	}
 
 	// The layer's own entries (no search index): every word of the query in the name.
@@ -474,6 +644,8 @@ class DZS_CatalogPlugin : DZS_Plugin
 		icon = "search";
 		title = DZS_Texts.Get("catalog.none.title");
 		text = DZS_Texts.Fmt("catalog.none.text", m_Query);
+		if (m_Pc)
+			text = DZS_Texts.Fmt("catalog.none.textPc", m_Query);
 		b1 = DZS_Texts.Get("catalog.none.clear");
 		if (m_Cat != "all")
 			b2 = DZS_Texts.Get("catalog.none.all");
@@ -482,6 +654,8 @@ class DZS_CatalogPlugin : DZS_Plugin
 	array<string> RowKeys()
 	{
 		array<string> r = {"all", "favorites", "buildings", "industry", "traffic", "military", "walls", "furniture", "wrecks", "items", "lights", "plants", "rocks", "spawns", "other"};
+		if (HasMods())
+			r.Insert(DZS_CatalogStore.MODS);
 		if (m_Store.m_Templates.Count() > 0)
 			r.Insert("templates");
 		return r;
@@ -489,8 +663,14 @@ class DZS_CatalogPlugin : DZS_Plugin
 
 	static array<string> Categories()
 	{
-		array<string> r = {"buildings", "industry", "traffic", "military", "walls", "furniture", "wrecks", "items", "lights", "plants", "rocks", "spawns", "other", "templates"};
+		array<string> r = {"buildings", "industry", "traffic", "military", "walls", "furniture", "wrecks", "items", "lights", "plants", "rocks", "spawns", "other", "mods", "templates"};
 		return r;
+	}
+
+	// The category "Mods" (with "Vanilla, PC only") while the catalogue shows PC entries of that kind.
+	bool HasMods()
+	{
+		return m_Store.PcShown() && m_Store.CountMods() > 0;
 	}
 
 	string CategoryName(string key)
@@ -513,6 +693,7 @@ class DZS_CatalogPlugin : DZS_Plugin
 		if (key == "rocks") return "mountain";
 		if (key == "spawns") return "car";
 		if (key == "templates") return "layout-template";
+		if (key == "mods") return "puzzle";
 		return "shapes";
 	}
 
@@ -596,7 +777,7 @@ class DZS_CatalogPlugin : DZS_Plugin
 		array<string> gone = new array<string>();
 		foreach (string k, bool on : m_Favs)
 		{
-			if (!m_Store.Find(k))
+			if (!m_Store.GameKnows(k))
 				gone.Insert(k);
 		}
 		foreach (string g : gone)
@@ -605,7 +786,7 @@ class DZS_CatalogPlugin : DZS_Plugin
 			SaveFavourites();
 		for (int i = m_Recent.Count() - 1; i >= 0; i--)
 		{
-			if (!m_Store.Find(m_Recent[i]))
+			if (!m_Store.GameKnows(m_Recent[i]))
 				m_Recent.Remove(i);
 		}
 		SaveRecent();
@@ -796,6 +977,26 @@ class DZS_CatalogPlugin : DZS_Plugin
 		}
 		m_PhotoCache.Set(e.m_Low, p);
 		return p;
+	}
+
+	// The entity of an entry's 3D look: PC entries without a picture, made a few per frame.
+	EntityAI LiveOf(DZS_CatEntry e)
+	{
+		if (!e || e.m_Badge == "" || !DZS_CatHoverPreview.s_On || PhotoOf(e) != "")
+			return null;
+		return m_Previews.Get(e);
+	}
+
+	// The row of the bar under the cursor, every frame the bar is laid out (null: none).
+	void Hover(DZS_CatTile tile)
+	{
+		m_HoverAt = GetGame().GetTickTime();
+		if (!m_Hover)
+			m_Hover = new DZS_CatHoverPreview();
+		EntityAI ent = null;
+		if (tile && !InLayer())
+			ent = LiveOf(tile.m_Entry);
+		m_Hover.Set(ent, tile);
 	}
 
 	bool PhotoPending(DZS_CatEntry e)
@@ -1117,6 +1318,15 @@ class DZS_CatalogPlugin : DZS_Plugin
 		DZS_Texts.Add("catalog.cat.spawns", "Fahrzeuge und KI", "Vehicles and AI");
 		DZS_Texts.Add("catalog.cat.other", "Sonstiges", "Other");
 		DZS_Texts.Add("catalog.cat.templates", "Vorlagen", "Templates");
+		DZS_Texts.Add("catalog.cat.mods", "Mods", "Mods");
+		DZS_Texts.Add("catalog.group.pcVanilla", "Vanilla, nur PC", "Vanilla, PC only");
+		DZS_Texts.Add("catalog.none.textPc", "Für „%1“ gibt es kein Objekt in diesem Spiel und seinen Mods. Tippfehler verzeihen wir — vielleicht heißt es im Spiel anders.", "There is no object for “%1” in this game and its mods. We forgive typos — maybe the game calls it differently.");
+		DZS_Texts.Add("catalog.fact.mod", "spawnt nicht auf Konsole · Mod auf Server und allen Clients nötig", "does not spawn on console · needs the mod on the server and every client");
+		DZS_Texts.Add("catalog.fact.pcOnly", "spawnt nicht auf Konsole · nur PC", "does not spawn on console · PC only");
+		DZS_Texts.Add("catalog.notConsole", "%1 Objekte spawnen nicht auf Konsole", "%1 objects do not spawn on console");
+		DZS_Texts.Add("catalog.notConsole.one", "1 Objekt spawnt nicht auf Konsole", "1 object does not spawn on console");
+		DZS_Texts.Add("catalog.notConsole.toPc", "Projekt auf PC umstellen", "Switch the project to PC");
+		DZS_Texts.Add("catalog.notConsole.close", "Ausblenden", "Dismiss");
 		DZS_Texts.Add("catalog.objects", "%1 Objekte", "%1 objects");
 		DZS_Texts.Add("catalog.objects.one", "1 Objekt", "1 object");
 		DZS_Texts.Add("catalog.loading.title", "Katalog wird geladen …", "Loading catalogue …");

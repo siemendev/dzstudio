@@ -68,7 +68,7 @@ class DZS_TopSegments : Managed
 }
 
 // The fixed bars of the screen layout: the top bar (brand, menus, the active layer's tools, global switches,
-// undo/redo, provider plate, "Save"), the layer rail at the left edge and the two side bars with their sections.
+// undo/redo, badge, provider plate, "Save"), the layer rail at the left edge and the two side bars with their sections.
 class DZS_TopBar : DZS_HitListener
 {
 	static const float H = 44;
@@ -98,6 +98,9 @@ class DZS_TopBar : DZS_HitListener
 	protected Widget m_PlateLamp;
 	protected TextWidget m_PlateText;
 	protected string m_PlateTone;
+	protected ref DZS_Chip m_Badge;
+	protected string m_BadgeAction;
+	protected bool m_BadgeOn;
 	ref DZS_Button m_Save;
 	ref DZS_Button m_Undo;
 	ref DZS_Button m_Redo;
@@ -138,6 +141,10 @@ class DZS_TopBar : DZS_HitListener
 		m_PlateLamp = DZS_W.Panel(f, DZS_Color.Get("success"));
 		m_PlateText = DZS_W.Text(f, DZS_Font.MONO, 11, DZS_Color.Get("textMuted"));
 		SetProviderPlate(DZS_Texts.Get("core.provider.local"), "");
+		m_Badge = new DZS_Chip(f, "badge", "");
+		m_Badge.SetOn(true);
+		m_Badge.m_OnClick.Insert(OnBadgeClick);
+		m_Badge.Show(false);
 		m_Undo = new DZS_Button(f, "ghost", "", "undo-2", 32);
 		m_Undo.m_Tag = "core.undo";
 		m_Undo.m_Hit.m_FocusKind = "";
@@ -160,6 +167,22 @@ class DZS_TopBar : DZS_HitListener
 		m_PlateLamp.Show(tone != "");
 		if (tone != "")
 			m_PlateLamp.SetColor(DZS_Color.Get(tone));
+	}
+
+	// A badge left of the provider plate (e.g. "PC project"); a click triggers the action. Text "" hides it.
+	void SetBadge(string text, string actionId, string tip)
+	{
+		m_BadgeOn = text != "";
+		m_BadgeAction = actionId;
+		m_Badge.SetLabel(text);
+		m_Badge.m_Hit.SetTip(tip);
+		m_Badge.Show(m_BadgeOn);
+	}
+
+	void OnBadgeClick(DZS_Chip c)
+	{
+		if (m_BadgeAction != "")
+			m_Ui.Trigger(m_BadgeAction);
 	}
 
 	void OnSaveClick(DZS_Button b)
@@ -494,6 +517,12 @@ class DZS_TopBar : DZS_HitListener
 			DZS_W.Place(m_PlateLamp, xr, (h - lamp) / 2, lamp, lamp);
 		}
 		xr -= DZS_Scale.Px(12);
+		if (m_BadgeOn)
+		{
+			xr -= m_Badge.Width();
+			m_Badge.Place(xr, (h - DZS_Chip.Height()) / 2);
+			xr -= DZS_Scale.Px(12);
+		}
 		xr -= m_Redo.GetWidth();
 		m_Redo.Place(xr, y);
 		xr -= DZS_Scale.Px(2) + m_Undo.GetWidth();

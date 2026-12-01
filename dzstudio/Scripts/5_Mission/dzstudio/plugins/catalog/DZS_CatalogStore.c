@@ -1,10 +1,15 @@
-// The entries of the catalog: the console list checked against the running game, plus the templates.
+// The entries of the catalog: the console list checked against the running game, plus the templates; in a PC
+// project also the classes of the running game the list leaves out (mods and the rest of the game, DZS_Target).
 // Loading runs in slices over several frames; until it is done the catalog shows "Loading catalog …".
 class DZS_CatalogStore : Managed
 {
 	static const string LIST_IN_MOD = "dzstudio/data/console-list.txt";
 	static const string LIST_IN_PROFILE = "$profile:dzstudio\\console-list.txt";
 	static const int SLICE = 500;
+	static const string MODS = "mods";
+	// group of the game's own classes outside the console list
+	static const string PC_GROUP = "#vanilla";
+	static const float PC_SLICE_MS = 4;
 	protected int m_Slice = SLICE;
 
 	ref array<ref DZS_CatEntry> m_Objects;
@@ -25,6 +30,25 @@ class DZS_CatalogStore : Managed
 	protected ref array<string> m_Words;
 	protected ref array<ref array<int>> m_WordCodes;
 	protected ref map<string, int> m_WordIndex;
+	// PC entries: read once per session from the game's config, shown while a PC project is shown
+	protected ref array<ref DZS_CatEntry> m_Pc = new array<ref DZS_CatEntry>();
+	protected ref map<string, DZS_CatEntry> m_PcByLow = new map<string, DZS_CatEntry>();
+	protected ref array<ref DZS_CatGroup> m_PcGroups = new array<ref DZS_CatGroup>();
+	protected ref map<string, DZS_CatGroup> m_PcGroupByKey = new map<string, DZS_CatGroup>();
+	protected ref map<string, string> m_ModNames;
+	protected ref map<string, ref DZS_CatEntry> m_Loose = new map<string, ref DZS_CatEntry>();
+	protected ref array<string> m_SpawnBases;
+	protected ref array<string> m_Excluded;
+	protected int m_PcStage;                // 0 not read, 1 reading, 2 read
+	protected int m_PcRoot;
+	protected int m_PcNext;
+	protected int m_PcFrames;
+	protected int m_PcSeen;
+	protected float m_PcMs;
+	protected bool m_PcWanted;
+	protected bool m_PcShown;
+	protected int m_ModsCount;
+	int m_GroupRev;
 
 	void DZS_CatalogStore()
 	{
@@ -39,6 +63,8 @@ class DZS_CatalogStore : Managed
 		m_WordCodes = new array<ref array<int>>();
 		m_WordIndex = new map<string, int>();
 		m_German = DZS_Texts.IsGerman();
+		m_SpawnBases = {"CarScript", "BoatScript", "AnimalBase", "DayZInfected"};
+		m_Excluded = {"Man", "Transport", "ThingEffect", "EffectArea", "Head_Default", "MaleHands_Base", "FemaleHands_Base", "MaleLegs_Base", "FemaleLegs_Base", "MaleFeet_Base", "FemaleFeet_Base", "MaleTorso_Base", "FemaleTorso_Base"};
 	}
 
 	bool IsReady() { return m_Stage >= 3; }
@@ -98,8 +124,8 @@ class DZS_CatalogStore : Managed
 		return parts[0].ToInt();
 	}
 
-	// One slice of work per frame.
-	void Step()
+	// One slice of work per frame; true when PC entries came in or went out of the ready catalog.
+	bool Step()
 	{
 		if (m_Stage == 1)
 		{
@@ -112,13 +138,27 @@ class DZS_CatalogStore : Managed
 				m_Stage = 2;
 				m_Lines = null;
 			}
-			return;
+			return false;
 		}
 		if (m_Stage == 2)
 		{
 			Finish();
 			m_Stage = 3;
+			return false;
 		}
+		if (m_Stage < 3)
+			return false;
+		if (m_PcWanted && m_PcStage < 2)
+		{
+			ScanStep();
+			return false;
+		}
+		if (m_PcStage == 2 && m_PcWanted != m_PcShown)
+		{
+			ShowPc(m_PcWanted);
+			return true;
+		}
+		return false;
 	}
 
 	protected void CheckLine(string line)
@@ -408,6 +448,357 @@ class DZS_CatalogStore : Managed
 		string low = key;
 		low.ToLower();
 		return m_ByLow.Get(low);
+	}
+
+	// ---- PC projects ----
+
+	void SetPc(bool pc)
+	{
+		m_PcWanted = pc;
+	}
+
+	bool PcShown() { return m_PcShown; }
+
+	// A PC project whose entries are still being read.
+	bool PcLoading() { return m_PcWanted && !m_PcShown; }
+
+	int CountMods() { return m_ModsCount; }
+
+	// Every class of the three roots once, a few milliseconds per frame.
+	protected void ScanStep()
+	{
+		if (m_PcStage == 0)
+		{
+			m_PcStage = 1;
+			ReadModNames();
+		}
+		int t0 = TickCount(0);
+		m_PcFrames++;
+		array<string> roots = {"CfgVehicles", "CfgWeapons", "CfgMagazines"};
+		while (m_PcRoot < roots.Count())
+		{
+			string root = roots[m_PcRoot];
+			int n = GetGame().ConfigGetChildrenCount(root);
+			while (m_PcNext < n)
+			{
+				string cls;
+				GetGame().ConfigGetChildName(root, m_PcNext, cls);
+				m_PcNext++;
+				m_PcSeen++;
+				ScanClass(root, cls);
+				if (m_PcNext % 32 == 0 && (TickCount(0) - t0) / 10000.0 >= PC_SLICE_MS)
+				{
+					m_PcMs += (TickCount(0) - t0) / 10000.0;
+					return;
+				}
+			}
+			m_PcRoot++;
+			m_PcNext = 0;
+		}
+		m_PcMs += (TickCount(0) - t0) / 10000.0;
+		m_PcStage = 2;
+		SortPcGroups();
+		int spawns = 0;
+		foreach (DZS_CatEntry e : m_Pc)
+		{
+			if (e.m_Cat != MODS)
+				spawns++;
+		}
+		m_ModsCount = m_Pc.Count() - spawns;
+		DZS_Log.Info("catalog: PC entries " + m_Pc.Count() + " (" + spawns + " vehicles and AI) in " + m_PcGroups.Count() + " group(s) from " + m_PcSeen + " classes, " + m_PcFrames + " frames, " + Math.Round(m_PcMs) + " ms");
+	}
+
+	// The rules of the console list's generator (editor/mod-tools/catalog/build_catalog.py) without the list: items
+	// with scope 2, buildings with scope 1 or 2, drivable vehicles, animals and infected (scope 2) only under
+	// "Vehicles and AI", never figures, other vehicles, effects, parts of figures, base or test classes.
+	protected void ScanClass(string root, string cls)
+	{
+		string low = cls;
+		low.ToLower();
+		if (m_ByLow.Contains(low) || m_PcByLow.Contains(low) || IsBaseOrTest(low))
+			return;
+		string path = root + " " + cls;
+		int scope = GetGame().ConfigGetInt(path + " scope");
+		if (scope < 1)
+			return;
+		string model;
+		GetGame().ConfigGetText(path + " model", model);
+		string lm = model;
+		lm.ToLower();
+		if (lm == "" || (lm.Length() > 4 && lm.Substring(lm.Length() - 4, 4) == ".bmp"))
+			return;
+		TStringArray chain = new TStringArray();
+		GetGame().ConfigGetFullPath(path, chain);
+		string cat = MODS;
+		string group;
+		bool item = root != "CfgVehicles" || chain.Find("Inventory_Base") >= 0;
+		if (AnyIn(chain, m_SpawnBases))
+		{
+			if (scope != 2)
+				return;
+			cat = "spawns";
+			if (chain.Find("AnimalBase") >= 0)
+				group = "animals";
+			else if (chain.Find("DayZInfected") < 0)
+				group = "vehicles";
+		}
+		else
+		{
+			if (AnyIn(chain, m_Excluded))
+				return;
+			bool structure = chain.Find("House") >= 0 || chain.Find("Building") >= 0;
+			if (item && scope != 2)
+				return;
+			if (!item && !structure)
+				return;
+		}
+		if (!FileExist(TrimSlash(model)))
+			return;
+		DZS_CatEntry e = new DZS_CatEntry();
+		e.m_Key = cls;
+		e.m_Low = low;
+		e.m_Root = root;
+		e.m_Model = model;
+		e.m_Cat = cat;
+		e.m_Group = group;
+		string folder = ModFolder(path, model);
+		string key = folder;
+		key.ToLower();
+		e.m_Badge = "MOD";
+		if (key == PC_GROUP)
+			e.m_Badge = "PC";
+		if (cat == MODS)
+		{
+			e.m_Group = key;
+			EnsurePcGroup(key, folder);
+			if (item)
+				e.m_Icon = "package";
+			else
+				e.m_Icon = "house";
+		}
+		e.m_Name = DZS_Texts.Shown(GameName(e, ""));
+		e.m_BaseName = e.m_Name;
+		Index(e);
+		m_Pc.Insert(e);
+		m_PcByLow.Set(low, e);
+	}
+
+	protected static bool AnyIn(TStringArray chain, array<string> names)
+	{
+		foreach (string n : names)
+		{
+			if (chain.Find(n) >= 0)
+				return true;
+		}
+		return false;
+	}
+
+	// Base and test classes by their name (the generator's rule).
+	static bool IsBaseOrTest(string low)
+	{
+		if (low.IndexOf("house") == 0 || low.IndexOf("building") == 0 || low.IndexOf("cluttercutter") == 0 || low.Contains("test"))
+			return true;
+		return low.Length() >= 4 && low.Substring(low.Length() - 4, 4) == "base";
+	}
+
+	// The mod of a class: the first folder of its model path ("\DNA_Keycards\…"); a model of the game with textures
+	// of a mod counts for that mod. PC_GROUP for the game's own classes.
+	protected string ModFolder(string path, string model)
+	{
+		string folder = FirstFolder(model);
+		string low = folder;
+		low.ToLower();
+		if (low != "dz" && low != "")
+			return folder;
+		TStringArray tex = new TStringArray();
+		GetGame().ConfigGetTextArray(path + " hiddenSelectionsTextures", tex);
+		foreach (string t : tex)
+		{
+			string tf = FirstFolder(t);
+			string tl = tf;
+			tl.ToLower();
+			if (tf != "" && tl != "dz")
+				return tf;
+		}
+		return PC_GROUP;
+	}
+
+	static string FirstFolder(string path)
+	{
+		string p = path;
+		p.Replace("/", "\\");
+		p = TrimSlash(p);
+		int slash = p.IndexOf("\\");
+		if (slash <= 0)
+			return "";
+		return p.Substring(0, slash);
+	}
+
+	// Names of the loaded mods by folder (CfgMods: dir and name).
+	protected void ReadModNames()
+	{
+		m_ModNames = new map<string, string>();
+		int n = GetGame().ConfigGetChildrenCount("CfgMods");
+		for (int i = 0; i < n; i++)
+		{
+			string c;
+			GetGame().ConfigGetChildName("CfgMods", i, c);
+			string dir, name;
+			GetGame().ConfigGetText("CfgMods " + c + " dir", dir);
+			GetGame().ConfigGetText("CfgMods " + c + " name", name);
+			dir.ToLower();
+			if (dir.IndexOf("@") == 0)
+				dir = dir.Substring(1, dir.Length() - 1);
+			if (dir != "" && DZS_CatText.IsUsableName(name))
+				m_ModNames.Set(dir, name);
+		}
+	}
+
+	protected void EnsurePcGroup(string key, string folder)
+	{
+		if (m_PcGroupByKey.Contains(key))
+			return;
+		DZS_CatGroup g = new DZS_CatGroup();
+		g.m_Cat = MODS;
+		g.m_Key = key;
+		if (key == PC_GROUP)
+			g.m_Name = DZS_Texts.Get("catalog.group.pcVanilla");
+		else if (m_ModNames.Contains(key))
+			g.m_Name = m_ModNames.Get(key);
+		else
+			g.m_Name = DZS_CatText.Readable(folder);
+		m_PcGroups.Insert(g);
+		m_PcGroupByKey.Set(key, g);
+	}
+
+	// The game's own classes first, then the mods by name.
+	protected void SortPcGroups()
+	{
+		array<string> keys = new array<string>();
+		for (int i = 0; i < m_PcGroups.Count(); i++)
+		{
+			DZS_CatGroup g = m_PcGroups[i];
+			string first = "1";
+			if (g.m_Key == PC_GROUP)
+				first = "0";
+			keys.Insert(first + DZS_CatText.Fold(g.m_Name) + "\t" + i.ToString());
+		}
+		keys.Sort();
+		array<ref DZS_CatGroup> sorted = new array<ref DZS_CatGroup>();
+		foreach (string k : keys)
+		{
+			array<string> parts = new array<string>();
+			k.Split("\t", parts);
+			sorted.Insert(m_PcGroups[parts[parts.Count() - 1].ToInt()]);
+		}
+		m_PcGroups = sorted;
+	}
+
+	protected void ShowPc(bool on)
+	{
+		m_PcShown = on;
+		m_GroupRev++;
+		m_NameRev++;
+		if (on)
+		{
+			foreach (DZS_CatEntry e : m_Pc)
+			{
+				m_Objects.Insert(e);
+				m_ByLow.Set(e.m_Low, e);
+			}
+			array<DZS_CatGroup> mods = new array<DZS_CatGroup>();
+			foreach (DZS_CatGroup g : m_PcGroups)
+			{
+				m_Groups.Insert(g);
+				m_GroupByKey.Set(g.m_Cat + "/" + g.m_Key, g);
+				mods.Insert(g);
+			}
+			m_GroupsByCat.Set(MODS, mods);
+		}
+		else
+		{
+			for (int i = m_Objects.Count() - 1; i >= 0; i--)
+			{
+				if (m_Objects[i].m_Badge == "")
+					continue;
+				m_ByLow.Remove(m_Objects[i].m_Low);
+				m_Objects.RemoveOrdered(i);
+			}
+			for (int k = m_Groups.Count() - 1; k >= 0; k--)
+			{
+				if (m_Groups[k].m_Cat != MODS)
+					continue;
+				m_GroupByKey.Remove(m_Groups[k].m_Cat + "/" + m_Groups[k].m_Key);
+				m_Groups.RemoveOrdered(k);
+			}
+			m_GroupsByCat.Remove(MODS);
+		}
+		Reorder();
+		DZS_Log.Info("catalog: PC entries " + DZS_Str.Bool(on) + ", " + m_Objects.Count() + " objects offered");
+	}
+
+	// An entry outside the list for a class or model path the game knows (pipette and taking into the hand in a PC
+	// project; figures excluded); null when the game does not know it. Never listed or searched.
+	DZS_CatEntry Loose(string key)
+	{
+		DZS_CatEntry e = Find(key);
+		if (e)
+			return e;
+		string low = key;
+		low.ToLower();
+		DZS_CatEntry l = m_Loose.Get(low);
+		if (l)
+			return l;
+		l = new DZS_CatEntry();
+		l.m_Low = low;
+		l.m_Cat = MODS;
+		l.m_Badge = "PC";
+		if (DZS_Obj.IsModelPath(key))
+		{
+			if (!FileExist(TrimSlash(key)))
+				return null;
+			l.m_Key = key;
+			l.m_Model = key;
+		}
+		else
+		{
+			string cls = DZS_ClassDir.Find(key);
+			if (cls == "")
+				return null;
+			string root = RootOf(cls);
+			if (root == "")
+				return null;
+			string model;
+			GetGame().ConfigGetText(root + " " + cls + " model", model);
+			if (model == "" || !FileExist(TrimSlash(model)))
+				return null;
+			TStringArray chain = new TStringArray();
+			GetGame().ConfigGetFullPath(root + " " + cls, chain);
+			if (chain.Find("Man") >= 0)
+				return null;
+			l.m_Key = cls;
+			l.m_Root = root;
+			l.m_Model = model;
+			if (ModFolder(root + " " + cls, model) != PC_GROUP)
+				l.m_Badge = "MOD";
+		}
+		l.m_Name = DZS_Texts.Shown(GameName(l, ""));
+		l.m_BaseName = l.m_Name;
+		Index(l);
+		m_Loose.Set(low, l);
+		return l;
+	}
+
+	// Whether the running game knows a key of the favourites or recent entries, listed now or not.
+	bool GameKnows(string key)
+	{
+		if (Find(key) || m_PcByLow.Contains(key))
+			return true;
+		if (key.IndexOf("tpl:") == 0)
+			return false;
+		if (DZS_Obj.IsModelPath(key))
+			return FileExist(TrimSlash(key));
+		return DZS_ClassDir.Find(key) != "";
 	}
 
 	// ---- templates ----

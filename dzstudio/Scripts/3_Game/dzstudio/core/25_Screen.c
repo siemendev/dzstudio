@@ -813,6 +813,12 @@ class DZS_Screen : DZS_EventListener
 		m_Top.SetProviderPlate(text, tone);
 	}
 
+	// Badge in the top bar left of the provider plate; a click triggers actionId. Text "" hides it.
+	void SetTopBadge(string text, string actionId, string tip)
+	{
+		m_Top.SetBadge(text, actionId, tip);
+	}
+
 	// Why scene tools are off right now (map or full search open); "" if they work.
 	string SceneBlockedReason()
 	{

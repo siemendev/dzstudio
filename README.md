@@ -2,7 +2,8 @@
 
 A free object and loot editor that runs inside DayZ on your PC. Everything it makes works on PC **and** console
 (Xbox, PlayStation) servers: object spawner files, loot and events. Nothing it offers needs a mod on the server or on
-your players' machines.
+your players' machines — unless you mark a project as one for a PC server, which adds the objects of the mods you load
+to the catalog.
 
 > **Public beta.** Things may still break between updates, and a project may not open in a later version. Keep a
 > copy of builds you care about, and tell us what breaks.
