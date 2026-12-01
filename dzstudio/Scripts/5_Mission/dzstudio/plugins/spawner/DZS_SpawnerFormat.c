@@ -666,42 +666,14 @@ class DZS_SpawnerFormat : DZS_Format
 		string what = name;
 		if (what == "")
 			what = id;
-		DZS_Json read = null;
-		int ver;
-		string data;
-		if (inst.GetCompanion(id, READ_TYPE, ver, data))
-		{
-			string err;
-			read = DZS_Json.ParseText(data, err);
-		}
+		DZS_Json read = ReadOf(inst, id);
 		bool unchanged = read && SameSnapshot(read.Get("f"), SnapshotOf(inst, id));
 		bool placeholder = read && read.GetBool("ph");
-		string filePos = pos;
-		string fileYpr = ypr;
+		string filePos, fileYpr;
+		if (!FileValues(name, pos, ypr, scale, read, unchanged, filePos, fileYpr))
+			issues.Add(DZS_Issue.WARNING, "Platzhalter verschoben — die Lage auf dem Server ist nicht vorhersagbar", "Placeholder moved — its place on the server cannot be predicted", what, id);
 		if (DZS_Obj.IsModelPath(name))
 		{
-			if (unchanged)
-			{
-				filePos = read.GetStr("p");
-				fileYpr = read.GetStr("y");
-			}
-			else
-			{
-				float dy, dp, dr, ox, oy, oz;
-				DZS_Obj.ParseVec(ypr, dy, dp, dr);
-				DZS_Obj.ParseVec(pos, ox, oy, oz);
-				float ry = dy * Math.DEG2RAD;
-				float rp = dp * Math.DEG2RAD;
-				float rr = dr * Math.DEG2RAD;
-				float sc;
-				DZS_F32.FromText(scale, sc);
-				vector fp;
-				if (DZS_SpawnerP3D.ToFile(name, Vector(ox, oy, oz), Vector(ry, rp, rr), sc, fp))
-					filePos = DZS_Obj.Vec(fp[0], fp[1], fp[2]);
-				else
-					issues.Add(DZS_Issue.WARNING, "Platzhalter verschoben — die Lage auf dem Server ist nicht vorhersagbar", "Placeholder moved — its place on the server cannot be predicted", what, id);
-				fileYpr = DZS_Obj.Vec(ry, rp, rr);
-			}
 			if (!PathAllowed(name))
 			{
 				DZS_Issue bad = issues.Add(DZS_Issue.WARNING, "Modellpfad nicht erlaubt — der Server setzt nur Pflanzen und Felsen aus DZ\\plants… und DZ\\rocks…", "Model path not allowed — the server only places plants and rocks from DZ\\plants… and DZ\\rocks…", what, id);
@@ -768,6 +740,46 @@ class DZS_SpawnerFormat : DZS_Format
 		}
 		s += "\n        }";
 		return s;
+	}
+
+	static DZS_Json ReadOf(DZS_Instance inst, string id)
+	{
+		int ver;
+		string data;
+		if (!inst.GetCompanion(id, READ_TYPE, ver, data))
+			return null;
+		string err;
+		return DZS_Json.ParseText(data, err);
+	}
+
+	// Position and angles as a file holds them. A model path: the values read while unchanged, else the game's
+	// offset taken off and the angles in radians; false when that model could not be probed.
+	static bool FileValues(string name, string pos, string ypr, string scale, DZS_Json read, bool unchanged, out string filePos, out string fileYpr)
+	{
+		filePos = pos;
+		fileYpr = ypr;
+		if (!DZS_Obj.IsModelPath(name))
+			return true;
+		if (unchanged)
+		{
+			filePos = read.GetStr("p");
+			fileYpr = read.GetStr("y");
+			return true;
+		}
+		float dy, dp, dr, ox, oy, oz;
+		DZS_Obj.ParseVec(ypr, dy, dp, dr);
+		DZS_Obj.ParseVec(pos, ox, oy, oz);
+		float ry = dy * Math.DEG2RAD;
+		float rp = dp * Math.DEG2RAD;
+		float rr = dr * Math.DEG2RAD;
+		fileYpr = DZS_Obj.Vec(ry, rp, rr);
+		float sc;
+		DZS_F32.FromText(scale, sc);
+		vector fp;
+		if (!DZS_SpawnerP3D.ToFile(name, Vector(ox, oy, oz), Vector(ry, rp, rr), sc, fp))
+			return false;
+		filePos = DZS_Obj.Vec(fp[0], fp[1], fp[2]);
+		return true;
 	}
 
 	static string Commas(string vec)

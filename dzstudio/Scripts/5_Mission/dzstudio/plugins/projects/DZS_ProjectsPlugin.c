@@ -328,6 +328,10 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		ui.SetGroup("projects.import", "projects");
 		ui.SetWhen("projects.import", "scene");
 		ui.AddMenuEntry("project", "projects.import", 400, true);
+		ui.RegisterAction("projects", "projects.exportDze", "Als .dze exportieren …", "Export as .dze …", null, m_Actions);
+		ui.SetGroup("projects.exportDze", "projects");
+		ui.SetWhen("projects.exportDze", "scene");
+		ui.AddMenuEntry("project", "projects.exportDze", 410);
 		ui.RegisterAction("projects", "projects.home", "Zurück ins Hauptmenü", "Back to the main menu", null, m_Actions);
 		ui.RegisterAction("projects", "projects.quit", "Beenden", "Quit", null, m_Actions);
 		ui.SetGroup("projects.new", "projects");
@@ -713,6 +717,8 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			}
 			return true;
 		}
+		if (id == "projects.exportDze")
+			return m_Open != null && !IsHome() && Shown() != null;
 		if (id == "projects.new" || id == "projects.browse")
 		{
 			if (IsHome())
@@ -737,6 +743,8 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			OpenSaveAsDialog();
 		else if (id == "projects.import")
 			OpenDzeDialog(true);
+		else if (id == "projects.exportDze")
+			OpenDzeExportDialog(DZS_DzeExportDialog.s_LastRel, "");
 		else if (id == "projects.home")
 			Leave("home", "", "");
 		else if (id == "projects.quit")
@@ -764,6 +772,52 @@ class DZS_ProjectsPlugin : DZS_Plugin
 	{
 		DZS_DzeFileDialog d = new DZS_DzeFileDialog(this, intoOpen);
 		d.Open();
+	}
+
+	void OpenDzeExportDialog(string rel, string name)
+	{
+		DZS_Instance inst = Shown();
+		if (!inst || !m_Open)
+			return;
+		DZS_Files.MakeDirs("$saves:Editor");
+		if (name == "")
+			name = m_Open.m_Name;
+		DZS_DzeExportDialog d = new DZS_DzeExportDialog(this, rel, name, DZS_DzeExport.ObjectIds(inst).Count());
+		d.Open();
+	}
+
+	void ExportDze(string rel, string name)
+	{
+		DZS_Instance inst = Shown();
+		if (!inst)
+			return;
+		DZS_DzeExport ex = new DZS_DzeExport();
+		string path = DZS_DzeExportDialog.FilePath(rel, name);
+		int t0 = TickCount(0);
+		bool ok = ex.Write(inst, path);
+		DZS_Log.Info("dze export: " + path + " ok " + ok + ", " + ex.m_Objects + " object(s), custom " + ex.m_Custom + ", unprobed " + ex.m_Unprobed + ", " + ((TickCount(0) - t0) / 10000) + " ms");
+		string file = DZS_DzeExportDialog.Shown(rel) + "\\" + DZS_DzeExport.FileName(name);
+		if (!ok)
+		{
+			Message("projects.exportDze", "danger", "Export fehlgeschlagen: " + file + " lässt sich nicht schreiben", "Export failed: " + file + " cannot be written", 6.0);
+			return;
+		}
+		string de = ex.m_Objects.ToString() + " Objekte nach " + file + " exportiert";
+		string en = ex.m_Objects.ToString() + " objects exported to " + file;
+		if (ex.m_Custom > 0)
+		{
+			de += " — " + ex.m_Custom + "× customString nicht übernommen (.dze kennt ihn nicht)";
+			en += " — " + ex.m_Custom + "× customString not taken over (.dze has no place for it)";
+		}
+		if (ex.m_Unprobed > 0)
+		{
+			de += " — " + ex.m_Unprobed + " verschobene Platzhalter an ungenauer Stelle";
+			en += " — " + ex.m_Unprobed + " moved placeholders at an inexact place";
+		}
+		string tone = "success";
+		if (ex.m_Custom > 0 || ex.m_Unprobed > 0)
+			tone = "warning";
+		m_Kernel.GetScreen().ShowMessage("projects.exportDze", tone, DZS_W.Literal(DZS_Texts.Pick(de, en)), 8.0);
 	}
 
 	// After choosing a file: read it whole; nothing changes when it cannot be read.
