@@ -1,0 +1,2 @@
+- PC projects: a new project asks whether its server runs on console or on PC with mods (change it later under Project settings in the Project menu). In a PC project the catalogue also lists every object of the mods you have loaded, grouped by mod under "Mods", plus the game objects console servers cannot spawn. Rest the cursor on one to see it in 3D. On the server and on every client the same mods must be installed.
+- Console projects stay as they were. If one contains objects that do not spawn on console, a hint says how many and switches the project to PC on one click.
