@@ -1739,7 +1739,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		j.m_ManifestMissing = manifestMissing;
 		if (!sliced)
 		{
-			while (!StepOpenGroups(j, 1000000))
+			while (!StepOpenGroups(j, DZS_Job.ALL_AT_ONCE))
 			{
 			}
 			FinishOpen(j);
@@ -3089,7 +3089,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 	protected DZS_SavePlan BuildPlan(DZS_Instance inst, bool noLoot = false)
 	{
 		DZS_PlanBuild b = BeginPlan(inst, noLoot);
-		while (!StepPlan(b, 1000000))
+		while (!StepPlan(b, DZS_Job.ALL_AT_ONCE))
 		{
 		}
 		return b.m_Plan;

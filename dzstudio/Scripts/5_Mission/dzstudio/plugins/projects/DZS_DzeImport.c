@@ -631,7 +631,7 @@ class DZS_DzeImport : Managed
 
 	protected bool StepJson(int ticks)
 	{
-		float ms = 1000000;
+		float ms = DZS_Job.ALL_AT_ONCE;
 		if (ticks > 0)
 			ms = ticks / 10000.0;
 		if (!m_JsonReader.Step(ms))

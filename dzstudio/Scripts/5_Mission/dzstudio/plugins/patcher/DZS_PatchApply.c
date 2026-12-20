@@ -448,7 +448,7 @@ class DZS_ApplyStore : Managed
 	bool Rebuild(string focus, string baseName, out DZS_Patcher focusRun, array<string> others, array<string> skipped, out string err)
 	{
 		BeginRebuild(focus, baseName);
-		while (!StepRebuild(1000000))
+		while (!StepRebuild(DZS_Job.ALL_AT_ONCE))
 		{
 		}
 		focusRun = m_FocusRun;
