@@ -260,37 +260,72 @@ class DZS_Json : Managed
 
 	static void WriteString(DZS_TextWriter w, string s)
 	{
+		string q = Escaped(s);
 		w.Append("\"");
+		w.Append(q);
+		w.Append("\"");
+	}
+
+	// The control characters 1–31 and their escapes, made once.
+	protected static ref array<string> s_Ctl;
+	protected static ref array<string> s_CtlEsc;
+
+	// The game's Replace cuts its result at 5119 bytes; a slice this long stays below that even if every byte
+	// becomes \u00XX.
+	static const int ESCAPE_SLICE = 800;
+
+	// s escaped for a JSON string with the game's own IndexOf and Replace: a loop over every byte took half a second
+	// for a step of a few hundred objects in a session.
+	static string Escaped(string s)
+	{
 		int n = s.Length();
-		int runStart = 0;
-		for (int i = 0; i < n; i++)
+		if (n <= ESCAPE_SLICE)
+			return EscapedSlice(s);
+		string r = "";
+		int start = 0;
+		while (start < n)
 		{
-			int b = DZS_Utf8.Byte(s, i);
-			string esc = "";
-			if (b == 34)
-				esc = "\\\"";
-			else if (b == 92)
-				esc = "\\\\";
-			else if (b < 32)
+			int end = DZS_Utf8.SafeCut(s, Math.Min(start + ESCAPE_SLICE, n));
+			if (end <= start)
+				end = Math.Min(start + ESCAPE_SLICE, n);
+			string part = s.Substring(start, end - start);
+			string done = EscapedSlice(part);
+			r += done;
+			start = end;
+		}
+		return r;
+	}
+
+	// Backslashes first: the escapes after them bring their own.
+	protected static string EscapedSlice(string s)
+	{
+		if (!s_Ctl)
+		{
+			s_Ctl = new array<string>();
+			s_CtlEsc = new array<string>();
+			for (int b = 1; b < 32; b++)
 			{
+				string esc = "\\u00" + HexByte(b);
 				if (b == 8) esc = "\\b";
 				else if (b == 9) esc = "\\t";
 				else if (b == 10) esc = "\\n";
 				else if (b == 12) esc = "\\f";
 				else if (b == 13) esc = "\\r";
-				else esc = "\\u00" + HexByte(b);
-			}
-			if (esc != "")
-			{
-				if (i > runStart)
-					w.Append(DZS_Utf8.Part(s, runStart, i - runStart));
-				w.Append(esc);
-				runStart = i + 1;
+				s_Ctl.Insert(b.AsciiToString());
+				s_CtlEsc.Insert(esc);
 			}
 		}
-		if (n > runStart)
-			w.Append(DZS_Utf8.Part(s, runStart, n - runStart));
-		w.Append("\"");
+		string r = s;
+		if (r.IndexOf("\\") >= 0)
+			r.Replace("\\", "\\\\");
+		if (r.IndexOf("\"") >= 0)
+			r.Replace("\"", "\\\"");
+		for (int i = 0; i < s_Ctl.Count(); i++)
+		{
+			if (r.IndexOf(s_Ctl[i]) >= 0)
+				r.Replace(s_Ctl[i], s_CtlEsc[i]);
+		}
+		return r;
 	}
 
 	static string HexByte(int b)
