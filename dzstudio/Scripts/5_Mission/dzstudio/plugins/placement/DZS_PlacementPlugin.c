@@ -3282,7 +3282,8 @@ class DZS_PlacementPlugin : DZS_Plugin
 		}
 		if (id == "placement.paste")
 		{
-			Paste(inst, false);
+			// at the pointer only when it points into the world; from a menu or over the panels where it was copied
+			Paste(inst, m_Kernel.GetUi().FromMenu() || !PointerInScene());
 			return;
 		}
 		if (id == "placement.pasteOrigin")
@@ -3735,7 +3736,7 @@ class DZS_PlacementPlugin : DZS_Plugin
 	void OnMenuChoose(DZS_Popup p, DZS_MenuItem it)
 	{
 		m_Kernel.GetScreen().CloseMenu();
-		m_Kernel.GetUi().Trigger(it.m_ActionId);
+		m_Kernel.GetUi().TriggerFromMenu(it.m_ActionId);
 	}
 
 	// Context menu of a map object: "Take one into the hand" (eyedropper), then what other plugins add (loot).

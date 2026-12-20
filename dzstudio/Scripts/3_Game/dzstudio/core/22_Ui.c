@@ -1050,6 +1050,19 @@ class DZS_UiRegistry : Managed
 		return a.Name();
 	}
 
+	// An action chosen in a menu (menu bar or context menu), not with its key: FromMenu is true while it runs.
+	protected bool m_FromMenu;
+
+	bool FromMenu() { return m_FromMenu; }
+
+	bool TriggerFromMenu(string id)
+	{
+		m_FromMenu = true;
+		bool done = Trigger(id);
+		m_FromMenu = false;
+		return done;
+	}
+
 	bool Trigger(string id)
 	{
 		string gd, ge;

@@ -768,7 +768,7 @@ class DZS_Screen : DZS_EventListener
 		string id = it.m_ActionId;
 		CloseMenu();
 		if (id != "")
-			m_Kernel.GetUi().Trigger(id);
+			m_Kernel.GetUi().TriggerFromMenu(id);
 	}
 
 	void CloseMenu()
