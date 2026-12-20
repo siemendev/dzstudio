@@ -2,3 +2,4 @@
 - Paste puts the objects where they were copied when you choose it from a menu (Edit or the right-click menu) or press Ctrl+V with the pointer over the panels. With the pointer in the world, Ctrl+V still pastes there.
 - Saving automatically is now off by default. Turned on (Settings › Project), it saves a minute after your last change instead of after 5 seconds; a backup for crashes is still kept either way.
 - Pasting, undoing and moving hundreds of objects in a project saved at a server (a shared session) no longer stalls the editor for about half a second each time.
+- New in the right-click menu of an object (in the world and in the project list): "Jump to object" flies the camera to it.
