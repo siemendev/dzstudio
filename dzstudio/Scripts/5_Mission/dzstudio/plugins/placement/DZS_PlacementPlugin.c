@@ -329,12 +329,13 @@ class DZS_PlacementPlugin : DZS_Plugin
 		Press(ui, "placement.align", "Ausrichten", "Align", "", "selection", "placement");
 		Press(ui, "placement.swap", "Austauschen", "Replace", "", "selection", "placement");
 		Press(ui, "placement.focus", "Fokus", "Focus", "", "selection", "placement");
+		Press(ui, "placement.jumpTo", "Zum Objekt springen", "Jump to object", "", "selection", "placement");
 		Press(ui, "placement.followSlope", "Hang folgen", "Follow slope", "", "scene", "placement");
 		Press(ui, "placement.position", "Position …", "Position …", "", "selection", "placement");
 		Press(ui, "placement.dupes", "Doppelte aufräumen …", "Clean up duplicates …", "", "scene", "placement");
 		Press(ui, "placement.carry", "Versetzen", "Move to cursor", "", "selection", "placement");
 		Press(ui, "placement.pipetteObj", "Davon eins in die Hand", "Take one into the hand", "", "selection", "placement");
-		array<string> menuOnly = {"placement.pipetteObj", "placement.carry", "placement.position", "placement.dupes", "placement.deselect", "placement.straighten", "placement.surface", "placement.alignHeight", "placement.alignYaw", "placement.randomYaw", "placement.align", "placement.swap", "placement.focus", "placement.followSlope"};
+		array<string> menuOnly = {"placement.pipetteObj", "placement.jumpTo", "placement.carry", "placement.position", "placement.dupes", "placement.deselect", "placement.straighten", "placement.surface", "placement.alignHeight", "placement.alignYaw", "placement.randomYaw", "placement.align", "placement.swap", "placement.focus", "placement.followSlope"};
 		foreach (string mo : menuOnly)
 			ui.SetListed(mo, false);
 		Hold(ui, "placement.key.fwd", "Auswahl vor", "Selection forward", "UP");
@@ -3411,6 +3412,12 @@ class DZS_PlacementPlugin : DZS_Plugin
 			m_Kernel.GetScreen().ShowBanner("placement.swap", 50, "info", DZS_Texts.Get("placement.swapBanner"));
 			return;
 		}
+		if (id == "placement.jumpTo")
+		{
+			if (m_MenuObjId != "" && inst.Has(m_MenuObjId))
+				JumpTo(inst, m_MenuObjId);
+			return;
+		}
 		if (id == "placement.focus")
 		{
 			FocusSelection(inst);
@@ -3699,6 +3706,26 @@ class DZS_PlacementPlugin : DZS_Plugin
 		}
 	}
 
+	// The camera to one object, whatever else is selected (the object the context menu was opened on); a small one
+	// is seen from about 10 m, with what is around it.
+	protected void JumpTo(DZS_Instance inst, string id)
+	{
+		array<ref DZS_PlaceObj> list = new array<ref DZS_PlaceObj>();
+		list.Insert(DZS_PlaceObj.FromState(inst, id));
+		vector mn, mx;
+		BoundsOf(list, mn, mx);
+		vector mid = (mn + mx) * 0.5;
+		for (int ax = 0; ax < 3; ax++)
+		{
+			mn[ax] = Math.Min(mn[ax], mid[ax] - 3);
+			mx[ax] = Math.Max(mx[ax], mid[ax] + 3);
+		}
+		DZS_CameraPlugin cam = Cam();
+		if (cam)
+			cam.FocusOn(mn, mx, true);
+		DZS_Log.Info("placement: jump to " + id);
+	}
+
 	protected void FocusSelection(DZS_Instance inst)
 	{
 		array<ref DZS_PlaceObj> list = new array<ref DZS_PlaceObj>();
@@ -3795,7 +3822,7 @@ class DZS_PlacementPlugin : DZS_Plugin
 		}
 		DZS_UiRegistry ui = m_Kernel.GetUi();
 		m_MenuObjId = target;
-		array<string> ids = {"placement.cut", "placement.copy", "placement.copyText", "placement.paste", "placement.duplicate", "placement.delete", "|", "placement.pipetteObj", "placement.carry", "|", "placement.straighten", "placement.surface", "placement.drop", "placement.alignHeight", "placement.alignYaw", "placement.randomYaw", "|", "placement.swap", "|", "placement.lock", "placement.hide", "|", "placement.selectSame", "camera.focus", "|", "catalog.saveTemplate", "properties.details"};
+		array<string> ids = {"placement.jumpTo", "|", "placement.cut", "placement.copy", "placement.copyText", "placement.paste", "placement.duplicate", "placement.delete", "|", "placement.pipetteObj", "placement.carry", "|", "placement.straighten", "placement.surface", "placement.drop", "placement.alignHeight", "placement.alignYaw", "placement.randomYaw", "|", "placement.swap", "|", "placement.lock", "placement.hide", "|", "placement.selectSame", "camera.focus", "|", "catalog.saveTemplate", "properties.details"};
 		array<ref DZS_MenuItem> items = new array<ref DZS_MenuItem>();
 		bool sep = false;
 		foreach (string aid : ids)
