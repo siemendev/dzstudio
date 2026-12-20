@@ -1,0 +1,1 @@
+- Saving a project as a new project at a server (Project › Save as …, then a server as the target) no longer leaves the game unresponsive after the dialog closes. It hung with every project that holds an object spawner group.
