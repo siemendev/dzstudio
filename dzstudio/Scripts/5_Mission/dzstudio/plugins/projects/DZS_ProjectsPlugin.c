@@ -268,6 +268,8 @@ class DZS_ProjectsPlugin : DZS_Plugin
 {
 	static const string BACKUP_DIR = "$profile:dzstudio\\backups";
 	static const float QUIET = 5.0;
+	// Autosave waits this long after the last change; a backup is written after QUIET meanwhile.
+	static const float AUTO_QUIET = 60.0;
 	static const float GAP = 30.0;
 
 	protected ref DZS_ProjectsActions m_Actions;
@@ -358,7 +360,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		ui.AddMenuEntry("project", "projects.quit", 610);
 		DZS_Settings st = m_Kernel.GetSettings();
 		st.RegisterTab("projects", "Projekt", "Project");
-		st.DefineToggle("projects.autosave", "projects", "Automatisch speichern", "Save automatically", "Speichert 5 s nach der letzten Änderung", "Saves 5 s after the last change", true);
+		st.DefineToggle("projects.autosave", "projects", "Automatisch speichern", "Save automatically", "Speichert eine Minute nach der letzten Änderung", "Saves a minute after the last change", false);
 		st.Define("projects.recent", DZS_Json.Arr());
 		st.Define("projects.lastMap", DZS_Json.Str(""));
 		m_Kernel.SetSaveHandler(m_Actions);
@@ -3613,7 +3615,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			m_Pending = false;
 			return;
 		}
-		bool autoOn = m_Kernel.GetSettings().GetBool("projects.autosave", true) && !m_AutoPaused;
+		bool autoOn = m_Kernel.GetSettings().GetBool("projects.autosave", false) && !m_AutoPaused;
 		if (autoRules && autoRules.NoAutoSave(inst))
 			autoOn = false;
 		DZS_StoreProvider ap = ProviderOf(m_Open.m_Folder);
@@ -3628,7 +3630,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 				DZS_Log.Info("autosave off: " + offDe);
 			}
 		}
-		if (autoOn)
+		if (autoOn && (m_Now - m_LastStepAt >= AUTO_QUIET || overdue))
 		{
 			if (m_Now - m_LastAutoStart < GAP)
 				return;
@@ -3642,7 +3644,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		}
 		if (m_Now - m_LastBackupAt < GAP)
 			return;
-		m_Pending = false;
+		m_Pending = autoOn;
 		WriteBackup();
 	}
 
