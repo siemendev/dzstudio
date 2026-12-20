@@ -1,1 +1,4 @@
 - Saving a project as a new project at a server (Project › Save as …, then a server as the target) no longer leaves the game unresponsive after the dialog closes. It hung with every project that holds an object spawner group.
+- Paste puts the objects where they were copied when you choose it from a menu (Edit or the right-click menu) or press Ctrl+V with the pointer over the panels. With the pointer in the world, Ctrl+V still pastes there.
+- Saving automatically is now off by default. Turned on (Settings › Project), it saves a minute after your last change instead of after 5 seconds; a backup for crashes is still kept either way.
+- Pasting, undoing and moving hundreds of objects in a project saved at a server (a shared session) no longer stalls the editor for about half a second each time.
