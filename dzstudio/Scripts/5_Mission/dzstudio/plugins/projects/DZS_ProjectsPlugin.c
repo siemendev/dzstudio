@@ -1963,7 +1963,6 @@ class DZS_ProjectsPlugin : DZS_Plugin
 	protected bool StepOpenGroups(DZS_OpenJob j, float ms)
 	{
 		int t0 = TickCount(0);
-		float limit = ms * 10000;
 		DZS_OpenProject op = j.m_Op;
 		DZS_Issues issues = op.m_OpenIssues;
 		DZS_OpBuilder b = j.m_B;
@@ -2040,7 +2039,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 				b.Create(DZS_KIND_OBJECT, j.m_Gid, DZS_END, ro.m_Data.m_Fields, oh, ol, oc);
 				j.m_ObjectCount++;
 				j.m_Oi++;
-				if ((j.m_Oi & 15) == 0 && TickCount(0) - t0 >= limit)
+				if ((j.m_Oi & 15) == 0 && DZS_Job.Over(t0, ms))
 					break;
 			}
 			j.m_TBuild += TickCount(0) - tk;
@@ -2247,7 +2246,6 @@ class DZS_ProjectsPlugin : DZS_Plugin
 				j.m_LoadOp = j.m_B.GetOperation();
 		}
 		int t0 = TickCount(0);
-		float limit = ms * 10000;
 		int n = j.m_LoadOp.CountChanges();
 		while (j.m_LoadAt < n)
 		{
@@ -2255,7 +2253,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			if (!j.m_Inst.LoadPart(j.m_LoadOp, j.m_LoadAt, to, error))
 				return false;
 			j.m_LoadAt = to;
-			if (TickCount(0) - t0 >= limit)
+			if (DZS_Job.Over(t0, ms))
 				break;
 		}
 		if (j.m_LoadAt >= n)
@@ -4338,7 +4336,6 @@ class DZS_ProjectsPlugin : DZS_Plugin
 	protected bool StepRestoreBuild(DZS_OpenJob j, float ms, out string error)
 	{
 		int t0 = TickCount(0);
-		float limit = ms * 10000;
 		if (!j.m_Doc)
 		{
 			if (!j.m_Parse.Step(ms))
@@ -4397,7 +4394,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			DZS_Change c = DZS_Change.Create(e);
 			j.m_Built.AddChange(c);
 			j.m_Ei++;
-			if ((j.m_Ei & 15) == 0 && TickCount(0) - t0 >= limit)
+			if ((j.m_Ei & 15) == 0 && DZS_Job.Over(t0, ms))
 				break;
 		}
 		j.m_Progress.SetShare(0.6 + 0.3 * j.m_Ei / Math.Max(1, j.m_Elems.Count()));

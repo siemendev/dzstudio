@@ -740,16 +740,15 @@ class DZS_LocalWrite : Managed
 	bool Step(float ms)
 	{
 		int t0 = TickCount(0);
-		float limit = ms * 10000;
 		m_Frames++;
-		bool done = Work(t0, limit);
+		bool done = Work(t0, ms);
 		float took = (TickCount(0) - t0) / 10000.0;
 		if (took > m_Slowest)
 			m_Slowest = took;
 		return done;
 	}
 
-	protected bool Work(int t0, float limit)
+	protected bool Work(int t0, float ms)
 	{
 		if (m_File < 0)
 		{
@@ -796,7 +795,7 @@ class DZS_LocalWrite : Managed
 				{
 					FPrint(m_Fh, f.m_Chunks[m_Chunk]);
 					m_Chunk++;
-					if ((m_Chunk & 31) == 0 && TickCount(0) - t0 >= limit)
+					if ((m_Chunk & 31) == 0 && DZS_Job.Over(t0, ms))
 						return false;
 				}
 				CloseFile(m_Fh);
@@ -811,7 +810,7 @@ class DZS_LocalWrite : Managed
 				if (n <= 0)
 					break;
 				m_Back.Insert(part);
-				if ((m_Back.Count() & 31) == 0 && TickCount(0) - t0 >= limit)
+				if ((m_Back.Count() & 31) == 0 && DZS_Job.Over(t0, ms))
 					return false;
 			}
 			CloseFile(m_Fh);
@@ -824,7 +823,7 @@ class DZS_LocalWrite : Managed
 			}
 			m_Back = null;
 			m_File++;
-			if (TickCount(0) - t0 >= limit)
+			if (DZS_Job.Over(t0, ms))
 				return false;
 		}
 		while (m_SumFile < m_Files.Count())
@@ -837,7 +836,7 @@ class DZS_LocalWrite : Managed
 			}
 			if (!m_Sum)
 				m_Sum = new DZS_FileSum();
-			int leftMs = (limit - (TickCount(0) - t0)) / 10000;
+			int leftMs = ms - (TickCount(0) - t0) / 10000.0;
 			if (leftMs < 1)
 				return false;
 			if (!m_Sum.Feed(sf.m_Chunks, leftMs))
@@ -882,7 +881,6 @@ class DZS_OutsideCheck : Managed
 	bool Step(float ms)
 	{
 		int t0 = TickCount(0);
-		float limit = ms * 10000;
 		m_Frames++;
 		while (m_File < m_Files.Count())
 		{
@@ -911,14 +909,14 @@ class DZS_OutsideCheck : Managed
 					if (n <= 0)
 						break;
 					m_Cur.Insert(part);
-					if ((m_Cur.Count() & 31) == 0 && TickCount(0) - t0 >= limit)
+					if ((m_Cur.Count() & 31) == 0 && DZS_Job.Over(t0, ms))
 						return false;
 				}
 				CloseFile(m_Fh);
 				m_Fh = null;
 				m_Sum = new DZS_FileSum();
 			}
-			int leftMs = (limit - (TickCount(0) - t0)) / 10000;
+			int leftMs = ms - (TickCount(0) - t0) / 10000.0;
 			if (leftMs < 1)
 				return false;
 			if (!m_Sum.Feed(m_Cur, leftMs))

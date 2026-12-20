@@ -1020,7 +1020,6 @@ class DZS_SrcJsonSteps : DZS_SrcJson
 		if (m_Done)
 			return true;
 		int t0 = TickCount(0);
-		float limit = ms * 10000;
 		int n = 0;
 		while (!m_Done)
 		{
@@ -1030,7 +1029,7 @@ class DZS_SrcJsonSteps : DZS_SrcJson
 				return true;
 			}
 			n++;
-			if ((n & 7) == 0 && TickCount(0) - t0 >= limit)
+			if ((n & 7) == 0 && DZS_Job.Over(t0, ms))
 				return m_Done;
 		}
 		return true;

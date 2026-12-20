@@ -826,7 +826,6 @@ class DZS_SpawnerReader : DZS_FormatReader
 		if (m_Done)
 			return true;
 		int t0 = TickCount(0);
-		float limit = ms * 10000;
 		if (!m_Doc)
 		{
 			if (!m_Parse.Step(ms))
@@ -838,7 +837,7 @@ class DZS_SpawnerReader : DZS_FormatReader
 				m_Done = true;
 				return true;
 			}
-			if (TickCount(0) - t0 >= limit)
+			if (DZS_Job.Over(t0, ms))
 				return false;
 		}
 		while (m_Next < m_Objs.Count())
@@ -849,7 +848,7 @@ class DZS_SpawnerReader : DZS_FormatReader
 				return true;
 			}
 			m_Next++;
-			if ((m_Next & 7) == 0 && TickCount(0) - t0 >= limit)
+			if ((m_Next & 7) == 0 && DZS_Job.Over(t0, ms))
 				return false;
 		}
 		m_Format.ReadTail(m_Result, m_Outside);
@@ -893,7 +892,6 @@ class DZS_SpawnerWriter : DZS_FormatWriter
 		if (m_Done)
 			return true;
 		int t0 = TickCount(0);
-		float limit = ms * 10000;
 		while (m_Next < m_All.Count())
 		{
 			string id = m_All[m_Next];
@@ -915,7 +913,7 @@ class DZS_SpawnerWriter : DZS_FormatWriter
 			m_W.Append(piece);
 			m_Result.m_Ids.Insert(id);
 			m_Written++;
-			if ((m_Next & 15) == 0 && TickCount(0) - t0 >= limit)
+			if ((m_Next & 15) == 0 && DZS_Job.Over(t0, ms))
 				return false;
 		}
 		if (m_Written == 0)

@@ -575,10 +575,9 @@ class DZS_JsonWriteSteps : Managed
 		if (m_Result)
 			return true;
 		int t0 = TickCount(0);
-		float limit = ms * 10000;
 		while (m_Open.Count() > 0)
 		{
-			if (TickCount(0) - t0 >= limit)
+			if (DZS_Job.Over(t0, ms))
 				return false;
 			int top = m_Open.Count() - 1;
 			DZS_Json n = m_Open[top];

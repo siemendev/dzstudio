@@ -24,8 +24,8 @@ class DZS_Job : Managed
 	float m_Slowest;
 	float m_Ms;
 
-	// The budget for stepping a job to its end at once. Slices test "TickCount(0) - t0 >= ms * 10000" and the game
-	// turns the float into an int there: 10^6 ms became -2^31, so a slice that checks first never did anything.
+	// The budget for stepping a job to its end at once. Slices check their time with Over: a limit in ticks compared
+	// with an int is cut to an int, and 10^6 ms became -2^31, so a slice that checked first never did anything.
 	static const float ALL_AT_ONCE = 100000;
 
 	// One slice of about 'ms' milliseconds (a single indivisible piece may take longer); true when the work is complete.
