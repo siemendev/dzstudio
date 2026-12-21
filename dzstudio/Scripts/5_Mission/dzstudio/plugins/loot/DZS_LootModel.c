@@ -294,6 +294,37 @@ class DZS_LootFiles : Managed
 	// checksums, SHA-256, mapgroupproto.xml, mapgrouppos.xml, the entries and rows, the name lists.
 	bool StepLoad(float ms)
 	{
+		int c0 = TickCount(0);
+		int at = m_SStep;
+		bool done = StepLoadSlice(ms);
+		if (!m_SStepTicks)
+			m_SStepTicks = new map<int, int>();
+		int had = 0;
+		m_SStepTicks.Find(at, had);
+		m_SStepTicks.Set(at, had + TickCount(0) - c0);
+		if (done)
+			LogStepTimes();
+		return done;
+	}
+
+	// work per step of the reading in ticks, by the step a slice began in (a slice crossing a step counts to the first)
+	protected ref map<int, int> m_SStepTicks;
+
+	protected void LogStepTimes()
+	{
+		string line = "loot: read " + m_ReadyKey + " in";
+		int total = 0;
+		for (int i = 0; i < m_SStepTicks.Count(); i++)
+		{
+			int t = m_SStepTicks.GetElement(i);
+			total += t;
+			line += " step" + m_SStepTicks.GetKey(i) + "=" + (t / 10000) + "ms";
+		}
+		DZS_Log.Info(line + ", total " + (total / 10000) + " ms of work");
+	}
+
+	protected bool StepLoadSlice(float ms)
+	{
 		int t0 = TickCount(0);
 		while (m_SStep < 99)
 		{
@@ -916,6 +947,7 @@ class DZS_LootPrefetch : DZS_Job
 	protected ref array<ref DZS_LootFiles> m_Reads = new array<ref DZS_LootFiles>();
 	protected int m_At;
 	string m_Folder;
+	string m_MapKey;
 
 	void DZS_LootPrefetch(string folder, string baseProto, string baseLimits)
 	{

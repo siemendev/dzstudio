@@ -490,8 +490,11 @@ class DZS_DzbotPlugin : DZS_Plugin
 		return DZS_Json.Null();
 	}
 
+	static const string TELEMETRY_URL = "https://telemetry.dzbot.de/dzstudio";
+
 	override void OnRegister()
 	{
+		DZS_Telemetry.SetTarget(TELEMETRY_URL);
 		// the catalog of versions up to 0.5 (German names) is a cache and is fetched again
 		DZS_LegacyNames.Drop("$profile:dzstudio\\dzbot\\katalog.jsonl");
 		DZS_LegacyNames.Drop("$profile:dzstudio\\dzbot\\katalog-revision.txt");

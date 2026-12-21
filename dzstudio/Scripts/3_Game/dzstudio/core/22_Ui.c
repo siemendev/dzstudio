@@ -1087,7 +1087,14 @@ class DZS_UiRegistry : Managed
 		if (!h || !h.IsActionEnabled(id, rd, re))
 			return false;
 		DZS_Log.Info("action " + id);
+		int t0 = TickCount(0);
 		h.OnAction(id);
+		int took = TickCount(0) - t0;
+		if (took >= DZS_Kernel.HITCH_TICKS)
+		{
+			DZS_Log.Info("hitch: action " + id + " " + (took / 10000) + " ms");
+			DZS_Kernel.s_SlowAction = id;
+		}
 		return true;
 	}
 

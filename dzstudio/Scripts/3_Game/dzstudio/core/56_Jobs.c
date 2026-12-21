@@ -14,6 +14,8 @@ class DZS_Job : Managed
 	bool m_Cancelable;
 	// no plate: the work is short or its owner shows its own progress
 	bool m_Quiet;
+	// milliseconds per frame, 0 for DZS_Jobs.SLICE_MS: more for work the user waits for, at the cost of frame rate
+	float m_SliceMs;
 	bool m_Done;
 	bool m_Cancelled;
 	// called once with the job when it is complete or cancelled
@@ -90,6 +92,10 @@ class DZS_Jobs
 	// short work does not flash a plate
 	static const float SHOW_AFTER = 0.3;
 	static const int PLATE_ORDER = 30;
+	// the silent busy line under the top bar: from this age on, so quick work does not flash it
+	static const float LINE_AFTER = 0.25;
+
+	protected static ref map<string, float> s_Waits;
 
 	protected static ref array<ref DZS_Job> s_Jobs;
 	protected static ref DZS_JobsListener s_Listener;
@@ -120,6 +126,35 @@ class DZS_Jobs
 		if (!s_Jobs)
 			return 0;
 		return s_Jobs.Count();
+	}
+
+	// Work an owner waits for outside a job, with no words of its own (a reply that should come at once): the busy
+	// line shows while it lasts.
+	static void Wait(string key, bool on)
+	{
+		if (!s_Waits)
+			s_Waits = new map<string, float>();
+		if (!on)
+			s_Waits.Remove(key);
+		else if (!s_Waits.Contains(key))
+			s_Waits.Set(key, 0);
+	}
+
+	// How long the longest running work has lasted (jobs and waits), 0 for none.
+	static float BusyAge()
+	{
+		float age = 0;
+		if (s_Jobs)
+		{
+			foreach (DZS_Job j : s_Jobs)
+				age = Math.Max(age, j.m_Age);
+		}
+		if (s_Waits)
+		{
+			for (int i = 0; i < s_Waits.Count(); i++)
+				age = Math.Max(age, s_Waits.GetElement(i));
+		}
+		return age;
 	}
 
 	// Runs a job to its end in this frame (started or not): for callers that need the result now.
@@ -176,6 +211,7 @@ class DZS_Jobs
 	// Every job gone without its callbacks (the session ends); one that writes files runs to its end first.
 	static void Clear()
 	{
+		s_Waits = null;
 		if (!s_Jobs)
 			return;
 		array<ref DZS_Job> left = s_Jobs;
@@ -194,6 +230,11 @@ class DZS_Jobs
 	// From the kernel, once per frame.
 	static void Update(float dt)
 	{
+		if (s_Waits)
+		{
+			for (int w = 0; w < s_Waits.Count(); w++)
+				s_Waits.Set(s_Waits.GetKey(w), s_Waits.GetElement(w) + dt);
+		}
 		if (!s_Jobs || s_Jobs.Count() == 0)
 			return;
 		array<DZS_Job> turn = new array<DZS_Job>();
@@ -214,7 +255,10 @@ class DZS_Jobs
 				break;
 			ran++;
 			int s0 = TickCount(0);
-			bool done = j.Step(SLICE_MS);
+			float slice = SLICE_MS;
+			if (j.m_SliceMs > 0)
+				slice = j.m_SliceMs;
+			bool done = j.Step(slice);
 			float took = (TickCount(0) - s0) / 10000.0;
 			j.m_Ms += took;
 			j.m_Frames++;
@@ -278,9 +322,11 @@ class DZS_Jobs
 		{
 			string line = "job " + j.m_Id + " " + how + ": " + j.m_En;
 			line += ", " + j.m_Frames + " frame(s), " + DZS_Num.Fixed(j.m_Ms, 1);
-			line += " ms of work, slowest " + DZS_Num.Fixed(j.m_Slowest, 1) + " ms";
+			line += " ms of work, slowest " + DZS_Num.Fixed(j.m_Slowest, 1) + " ms, " + DZS_Num.Fixed(j.m_Age, 1) + " s waited";
 			DZS_Log.Info(line);
 		}
+		if (!cancelled && j.m_Id != "")
+			DZS_Telemetry.Wait(j.m_En, j.m_Age, j.m_Ms, j.m_Frames);
 		keep.m_OnDone.Invoke(keep);
 	}
 }

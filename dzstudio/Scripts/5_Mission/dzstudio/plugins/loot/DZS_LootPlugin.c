@@ -1510,9 +1510,18 @@ class DZS_LootPlugin : DZS_Plugin
 
 	// ---- files of the base ----
 
-	// The loot files of a working folder and of the base LoadBase will take, read ahead over the next frames.
+	protected static ref DZS_LootPrefetch s_Prefetch;
+
+	// The loot files of a working folder and of the base LoadBase will take, read ahead over the next frames. A read of
+	// the same folder still running is the one returned: the opening starts one before it hands it over, and the
+	// project is shown (and asks again) in between.
 	static DZS_LootPrefetch StartPrefetch(string folder, string mapKey)
 	{
+		if (s_Prefetch && !s_Prefetch.m_Done && s_Prefetch.m_Folder == folder && s_Prefetch.m_MapKey == mapKey && DZS_Jobs.Running(s_Prefetch))
+		{
+			DZS_Log.Info("loot: read of " + folder + " already running, taken over");
+			return s_Prefetch;
+		}
 		string baseProto = "";
 		string baseLimits = "";
 		string own = DZS_LocalStore.Path(folder, "vanilla/" + DZS_LootFiles.PROTO);
@@ -1529,7 +1538,11 @@ class DZS_LootPlugin : DZS_Plugin
 			baseLimits = DZS_LootVanilla.PathOf(mapKey, DZS_LootFiles.LIMITS);
 		}
 		DZS_LootPrefetch j = new DZS_LootPrefetch(folder, baseProto, baseLimits);
+		j.m_MapKey = mapKey;
+		// someone waits for it (the opening's dialog or the plate): three slices a frame, still about 30 frames a second
+		j.m_SliceMs = 12;
 		DZS_Jobs.Start(j);
+		s_Prefetch = j;
 		return j;
 	}
 

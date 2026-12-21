@@ -1,3 +1,6 @@
 - The catalog has more room for objects: every category now sits as an icon at the top and stays there, instead of a list that took up half of the panel. Hover an icon for its name.
 - Large categories open with their groups folded, so you open only the ones you need; small ones show everything at once. The heading of the open group stays at the top while you scroll, and a click on it folds the group again.
 - The Light category is split in three: objects that glow on their own as soon as they are placed (the small wooden roadblock's lamp, bonfire, buoys, Christmas tree, bunker entrances …), items that only glow once switched on or lit, and lamps that give no light at all.
+- Opening a project no longer reads its loot twice at the same time: on a fresh Chernarus project the wait goes from about 20 to 7 seconds.
+- A thin line runs under the top bar while the editor is busy with something that has no progress bar of its own.
+- The editor reports hitches, long waits and its own crashes anonymously so they get fixed — no paths, names or project content. Turn it off under Settings › Interface › Send performance data.

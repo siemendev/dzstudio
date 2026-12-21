@@ -118,6 +118,7 @@ class DZS_Kernel : DZS_ActionHandler
 		DZS_Version.CheckConfig();
 		DZS_CoreTexts.Register();
 		m_Settings.Define("core.protocol", DZS_Json.Boolean(false));
+		m_Settings.DefineToggle("core.telemetry", "ui", "Leistungsdaten senden", "Send performance data", "Hänger und lange Wartezeiten anonym melden, damit sie behoben werden", "Report hitches and long waits anonymously so they get fixed", true);
 		m_Settings.DefineToggle("core.pointerHints", "ui", "Hinweise am Zeiger", "Hints at the pointer", "Zeilen mit Tasten im Hinweis neben dem Mauszeiger", "Lines with keys in the hint next to the pointer", true);
 		DZS_LegacyNames.Run();
 		m_Settings.Load();
@@ -293,6 +294,10 @@ class DZS_Kernel : DZS_ActionHandler
 
 	// Time per plugin and for the screen (bars, panels) while s_Prof is on; ticks of TickCount (0.1 µs).
 	static bool s_Prof;
+	// 100 ms in ticks of TickCount
+	static const int HITCH_TICKS = 1000000;
+	// the action of this frame that took longer than that: the frame's hitch is reported under its name
+	static string s_SlowAction;
 	// -dzsSlowLog: names every plugin update and screen update that takes 20 ms or more (0 = not asked yet)
 	protected int m_Slow;
 	static int s_ProfFrames;
@@ -394,11 +399,41 @@ class DZS_Kernel : DZS_ActionHandler
 		}
 		bool slow = m_Slow == 2;
 		DZS_Jobs.Update(dt);
+		DZS_Telemetry.Update(dt);
 		if (!s_Prof && !slow)
 		{
+			// a frame the editor holds up noticeably goes into the log with where the time went
+			int f0 = TickCount(0);
+			int worst = 0;
+			string worstName = "";
 			foreach (DZS_Plugin p : m_Plugins)
+			{
+				int p0 = TickCount(0);
 				p.OnUpdate(dt);
+				int pt = TickCount(0) - p0;
+				if (pt > worst)
+				{
+					worst = pt;
+					worstName = "plugin " + p.GetName();
+				}
+			}
+			int sc0 = TickCount(0);
 			m_Screen.Update(dt);
+			int st = TickCount(0) - sc0;
+			if (st > worst)
+			{
+				worst = st;
+				worstName = "screen (input, bars, actions)";
+			}
+			int total = TickCount(0) - f0;
+			if (total >= HITCH_TICKS)
+			{
+				DZS_Log.Info("hitch: " + (total / 10000) + " ms in one frame, most in " + worstName + " " + (worst / 10000) + " ms");
+				if (s_SlowAction != "")
+					worstName = "action " + s_SlowAction;
+				DZS_Telemetry.Hitch(worstName, total / 10000);
+			}
+			s_SlowAction = "";
 		}
 		else
 		{

@@ -347,6 +347,10 @@ class DZS_Screen : DZS_EventListener
 
 	// Height of the selection toolbar under the top bar; banners start 12 px below it.
 	protected float m_TopReserve;
+	// the busy line on the lower edge of the top bar: pieces from faint to full and back, running left to right
+	protected Widget m_BusyClip;
+	protected ref array<Widget> m_BusyPieces;
+	protected float m_BusyT;
 	void SetTopReserve(float h) { m_TopReserve = h; }
 
 	// Keyboard and mouse belong to the game: the surface is hidden, the pointer is off,
@@ -1439,6 +1443,46 @@ class DZS_Screen : DZS_EventListener
 		ShowMessage(notice.m_Kind, notice.m_Tone, DZS_Texts.Pick(notice.m_De, notice.m_En), notice.m_DurationMs / 1000.0);
 	}
 
+	// Work without words of its own that lasts longer than a moment (DZS_Jobs.BusyAge); a plate or dialog says more.
+	protected void UpdateBusyLine(float dt)
+	{
+		bool on = !m_UiHidden && !m_Home && m_Dialogs.Count() == 0 && DZS_Jobs.BusyAge() >= DZS_Jobs.LINE_AFTER;
+		if (!on)
+		{
+			if (m_BusyClip)
+				m_BusyClip.Show(false);
+			m_BusyT = 0;
+			return;
+		}
+		if (!m_BusyClip)
+		{
+			m_BusyClip = DZS_W.Frame(m_OverlayLayer);
+			m_BusyClip.SetFlags(WidgetFlags.CLIPCHILDREN);
+			m_BusyPieces = new array<Widget>();
+			int n = 9;
+			for (int i = 0; i < n; i++)
+			{
+				float d = Math.AbsFloat(i - (n - 1) / 2.0) / ((n - 1) / 2.0);
+				int alpha = Math.Round(255 * (1 - 0.85 * d));
+				m_BusyPieces.Insert(DZS_W.Panel(m_BusyClip, DZS_Color.WithAlpha("accent", alpha, "bar")));
+			}
+		}
+		m_BusyClip.Show(true);
+		int sw, sh;
+		GetScreenSize(sw, sh);
+		float h = Math.Max(2, DZS_Scale.Px(2));
+		DZS_W.Place(m_BusyClip, 0, DZS_Scale.Px(TOP_H) - h, sw, h);
+		m_BusyT += dt;
+		float run = 1.2;
+		float f = Math.ModFloat(m_BusyT, run) / run;
+		f = f * f * (3 - 2 * f);
+		float len = sw * 0.3;
+		float x = -len + f * (sw + len);
+		float pw = len / m_BusyPieces.Count();
+		for (int k = 0; k < m_BusyPieces.Count(); k++)
+			DZS_W.Place(m_BusyPieces[k], x + k * pw, 0, Math.Ceil(pw), h);
+	}
+
 	protected void LayoutOverlays(float dt)
 	{
 		int sw, sh;
@@ -1874,6 +1918,7 @@ class DZS_Screen : DZS_EventListener
 			LayoutBar();
 		}
 		LayoutOverlays(dt);
+		UpdateBusyLine(dt);
 		for (int i = 0; i < m_Dialogs.Count(); i++)
 			m_Dialogs[i].Update(dt);
 		UpdateTooltip(dt);

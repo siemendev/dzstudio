@@ -225,6 +225,12 @@ class DZS_ProjTest : DZS_Plugin
 
 	protected ref DZS_LootVanilla m_Vanilla;
 
+	protected void BusyOff()
+	{
+		DZS_Jobs.Wait("projtest.busy", false);
+		Log("busy off");
+	}
+
 	protected void VanillaDone(DZS_LootVanilla v)
 	{
 		Log("vanillamission " + v.m_Map + " ok " + v.m_Ok + " " + v.m_Why + ", complete " + DZS_LootVanilla.HaveMission(v.m_Map) + " in " + DZS_LootVanilla.MissionDir(v.m_Map));
@@ -634,6 +640,22 @@ class DZS_ProjTest : DZS_Plugin
 			v2Line += vp.m_OutPaths.Count().ToString() + " files, applied " + vp.m_Report.Count("applied");
 			v2Line += ", invalid " + vp.m_Report.Count("invalid");
 			Log(v2Line);
+			return;
+		}
+		if (c == "vmcrash")
+		{
+			// vmcrash — a script exception in our code (NULL pointer), for the crash reports at the next start
+			DZS_CrashEntry none;
+			Log("vmcrash");
+			none.m_Type = "x";
+			return;
+		}
+		if (c == "busy")
+		{
+			// busy SECONDS — a wait without words of its own, for the busy line under the top bar
+			DZS_Jobs.Wait("projtest.busy", true);
+			GetGame().GetCallQueue(CALL_CATEGORY_GUI).CallLater(BusyOff, a[1].ToFloat() * 1000, false);
+			Log("busy " + a[1] + " s");
 			return;
 		}
 		if (c == "slicetest")

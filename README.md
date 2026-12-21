@@ -41,6 +41,17 @@ file formats or storage the same way: depend on `dzstudio` in your `config.cpp`,
 The shipped plugins under `dzstudio/Scripts/*/dzstudio/plugins/` are the best examples to read. A guide for plugin authors
 is on its way.
 
+## Performance reports
+
+When the editor holds up a frame for half a second or more, or you wait two seconds or longer for something to
+finish, it reports that anonymously so slow spots get fixed: where the time went, how long it took, the editor
+version and the map. Nothing about you, your project or its content is sent; a random code drawn at every start ties
+the reports of one session together. Reports go out in batches at most every 30 seconds, to dzbot's telemetry collector.
+At the next start it also reports crashes and script errors of earlier sessions that involve the editor, as the
+game wrote them into its crash log: the kind of failure, its reason and the editor's own script lines — no paths, mods
+or launch parameters. Turn all of this off under Settings › Interface › Send performance data. Every hitch from 100 ms on is also written to the
+game's script log, with or without reports.
+
 ## Repository
 
 | Path | What |
