@@ -96,9 +96,9 @@
 #group	items	containers	Behälter	Containers
 #group	items	medical	Medizin	Medical
 #group	items	farming	Anbau und Fallen	Farming and traps
+#group	lights	self-lit	Leuchtet von selbst	Glows on its own
 #group	lights	switchable	Muss eingeschaltet werden	Needs switching on
 #group	lights	unlit	Lampen ohne Licht	Lamps without light
-#group	lights	self-lit	Leuchtet von selbst	Glows on its own
 #group	plants	conifers	Nadelbäume	Conifers
 #group	plants	trees	Birken und weitere Laubbäume	Birches and other broadleaves
 #group	plants	grass	Gras und Getreide	Grass and crops

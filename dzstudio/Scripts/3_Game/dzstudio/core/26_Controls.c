@@ -126,7 +126,7 @@ class DZS_HitRegistry
 	}
 }
 
-// Knob: kinds main, side, danger, ghost, alone (only "Save" in the top bar).
+// Knob: kinds main, side, danger, ghost, alone (only "Save" in the top bar), chip (reading text, not capitals).
 class DZS_Button : DZS_HitListener
 {
 	ref DZS_Hit m_Hit;
@@ -184,6 +184,11 @@ class DZS_Button : DZS_HitListener
 			role = DZS_Font.MENU;
 			size = 14;
 		}
+		else if (kind == "chip")
+		{
+			role = DZS_Font.READ;
+			size = 12;
+		}
 		m_Text = DZS_W.Text(f, role, size, DZS_Color.Get("textMuted"), true);
 		SetLabel(label);
 		Refresh();
@@ -196,7 +201,10 @@ class DZS_Button : DZS_HitListener
 	void SetLabel(string label)
 	{
 		m_Label = label;
-		m_Text.SetText(DZS_Texts.Upper(label));
+		if (m_Kind == "chip")
+			m_Text.SetText(label);
+		else
+			m_Text.SetText(DZS_Texts.Upper(label));
 		m_Text.Show(label != "");
 	}
 
@@ -293,7 +301,10 @@ class DZS_Button : DZS_HitListener
 		float h = DZS_Scale.Px(m_H);
 		if (m_Label == "" && !m_Caps)
 			return h;
-		float w = DZS_Scale.Px(12) * 2 + DZS_W.TextWidth(m_Text);
+		float side = 12;
+		if (m_Kind == "chip")
+			side = 8;
+		float w = DZS_Scale.Px(side) * 2 + DZS_W.TextWidth(m_Text);
 		if (m_Icon)
 			w += DZS_Scale.Px(16 + 6);
 		if (m_Caps && m_CapsBinding != "")

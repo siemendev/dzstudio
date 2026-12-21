@@ -542,6 +542,8 @@ class DZS_CatalogPlugin : DZS_Plugin
 		m_Counts.Clear();
 		if (!layer && m_Cat != "recent")
 			CountAndNarrow();
+		if (!layer && m_Group == "" && HasGroups(m_Cat))
+			SortByGroup();
 		m_LastSearchMs = (TickCount(0) - t0) / 10000.0;
 		m_Dirty = false;
 		string where = m_Cat;
@@ -569,6 +571,40 @@ class DZS_CatalogPlugin : DZS_Plugin
 		m_Counts.Set("all", m_List.m_Items.Count());
 		m_Counts.Set("favorites", favs);
 		m_List.m_Items = kept;
+	}
+
+	// The bar shows a category with groups in sections: the list in the groups' order, each group's hits in the order
+	// the search gave them.
+	protected void SortByGroup()
+	{
+		array<DZS_CatGroup> groups = m_Store.GroupsOf(m_Cat);
+		map<string, int> rank = new map<string, int>();
+		for (int g = 0; g < groups.Count(); g++)
+			rank.Set(groups[g].m_Key, g);
+		int buckets = groups.Count() + 1;
+		array<int> start = new array<int>();
+		for (int b = 0; b <= buckets; b++)
+			start.Insert(0);
+		array<int> of = new array<int>();
+		foreach (DZS_CatEntry e : m_List.m_Items)
+		{
+			int r = groups.Count();
+			if (rank.Contains(e.m_Group))
+				r = rank.Get(e.m_Group);
+			of.Insert(r);
+			start[r + 1] = start[r + 1] + 1;
+		}
+		for (int k = 1; k <= buckets; k++)
+			start[k] = start[k] + start[k - 1];
+		array<DZS_CatEntry> sorted = new array<DZS_CatEntry>();
+		sorted.Resize(m_List.m_Items.Count());
+		for (int i = 0; i < m_List.m_Items.Count(); i++)
+		{
+			int at = start[of[i]];
+			sorted[at] = m_List.m_Items[i];
+			start[of[i]] = at + 1;
+		}
+		m_List.m_Items = sorted;
 	}
 
 	// Hits under the current search text of "all", "favorites", a category or "category/group".
@@ -691,7 +727,7 @@ class DZS_CatalogPlugin : DZS_Plugin
 		if (key == "lights") return "lamp";
 		if (key == "plants") return "tree-pine";
 		if (key == "rocks") return "mountain";
-		if (key == "spawns") return "car";
+		if (key == "spawns") return "paw-print";
 		if (key == "templates") return "layout-template";
 		if (key == "mods") return "puzzle";
 		return "shapes";
@@ -1317,6 +1353,7 @@ class DZS_CatalogPlugin : DZS_Plugin
 		DZS_Texts.Add("catalog.cat.rocks", "Felsen und Gelände", "Rocks and terrain");
 		DZS_Texts.Add("catalog.cat.spawns", "Fahrzeuge und KI", "Vehicles and AI");
 		DZS_Texts.Add("catalog.cat.other", "Sonstiges", "Other");
+		DZS_Texts.Add("catalog.group.more", "Weitere", "More");
 		DZS_Texts.Add("catalog.cat.templates", "Vorlagen", "Templates");
 		DZS_Texts.Add("catalog.cat.mods", "Mods", "Mods");
 		DZS_Texts.Add("catalog.group.pcVanilla", "Vanilla, nur PC", "Vanilla, PC only");

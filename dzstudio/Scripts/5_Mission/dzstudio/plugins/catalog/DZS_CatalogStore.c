@@ -289,6 +289,15 @@ class DZS_CatalogStore : Managed
 		return g.m_Name;
 	}
 
+	// Name of a group of a category; "" if the list names none.
+	string GroupNameOf(string cat, string key)
+	{
+		DZS_CatGroup g = m_GroupByKey.Get(cat + "/" + key);
+		if (!g)
+			return "";
+		return g.m_Name;
+	}
+
 	static string TrimSlash(string path)
 	{
 		if (path.IndexOf("\\") == 0)
