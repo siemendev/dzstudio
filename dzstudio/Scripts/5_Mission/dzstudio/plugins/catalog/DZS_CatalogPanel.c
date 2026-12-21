@@ -307,17 +307,6 @@ class DZS_CatPhotoBar : Managed
 }
 
 
-// The group chips of the bar roll with the wheel when they are taller than the room they may take.
-class DZS_CatChipWheel : DZS_HitListener
-{
-	DZS_CatalogPanel m_Panel;
-
-	override bool OnHitWheel(DZS_Hit h, int delta)
-	{
-		return m_Panel.ChipWheel(delta);
-	}
-}
-
 class DZS_CatPanelTiles : DZS_CatTileOwner
 {
 	DZS_CatalogPanel m_Panel;
@@ -327,47 +316,83 @@ class DZS_CatPanelTiles : DZS_CatTileOwner
 	override void OnTileDrag(DZS_CatTile t) { m_Panel.m_P.OnTileDrag(t); }
 }
 
-// Heading of one group in the list: name left, count right, on an opaque strip so it can stand over the rows.
-class DZS_CatSection : Managed
+// Heading of one group in the list: chevron, name, count, on an opaque strip so it can stand over the rows. A click
+// folds the group in or out.
+class DZS_CatSection : DZS_HitListener
 {
+	ref DZS_Hit m_Hit;
 	protected Widget m_Bg;
+	protected ImageWidget m_Arrow;
 	protected TextWidget m_Name;
 	protected TextWidget m_Count;
 	protected string m_Label;
 	protected float m_FitW = -1;
+	protected int m_Shape = -1;
+	string m_Group;
+	DZS_CatalogPanel m_Panel;
 
-	void DZS_CatSection(Widget parent)
+	void DZS_CatSection(Widget parent, DZS_CatalogPanel panel)
 	{
-		m_Bg = DZS_W.Panel(parent, DZS_Color.Get("surfaceRaised"));
-		m_Name = DZS_W.Text(m_Bg, DZS_Font.LABEL, 10, DZS_Color.Get("textMuted"));
-		m_Count = DZS_W.Text(m_Bg, DZS_Font.MONO, 10, DZS_Color.Get("textQuiet"), false, true);
+		m_Panel = panel;
+		m_Hit = new DZS_Hit(parent, this, "catalog.section");
+		m_Hit.m_FocusKind = "";
+		m_Bg = DZS_W.Panel(m_Hit.m_W, DZS_Color.Get("surfaceRaised"));
+		m_Arrow = DZS_W.Icon(m_Hit.m_W, "chevron-down", DZS_Color.Get("textQuiet"));
+		m_Name = DZS_W.Text(m_Hit.m_W, DZS_Font.LABEL, 10, DZS_Color.Get("textMuted"));
+		m_Count = DZS_W.Text(m_Hit.m_W, DZS_Font.MONO, 10, DZS_Color.Get("textQuiet"), false, true);
 	}
 
-	void Place(float y, float w, float h, string name, int count)
+	void Place(float y, float w, float h, string group, string name, int count, bool open)
 	{
 		if (name == "")
 			name = DZS_Texts.Get("catalog.group.more");
-		DZS_W.Place(m_Bg, 0, y, w, h);
+		m_Group = group;
+		m_Hit.Place(0, y, w, h);
+		DZS_W.Place(m_Bg, 0, 0, w, h);
+		if (m_Hit.m_Hover)
+			m_Bg.SetColor(DZS_Color.Get("surfacePressed"));
+		else
+			m_Bg.SetColor(DZS_Color.Get("surfaceRaised"));
+		int shape = 0;
+		if (open)
+			shape = 1;
+		if (shape != m_Shape)
+		{
+			m_Shape = shape;
+			if (open)
+				DZS_W.SetIcon(m_Arrow, "chevron-down");
+			else
+				DZS_W.SetIcon(m_Arrow, "chevron-right");
+		}
+		float ic = DZS_Scale.Px(12);
 		float pad = DZS_Scale.Px(12);
-		float nameW = w - 2 * pad - DZS_Scale.Px(40);
+		DZS_W.Place(m_Arrow, pad, (h - ic) / 2, ic, ic);
+		float lead = pad + ic + DZS_Scale.Px(6);
+		float nameW = w - lead - pad - DZS_Scale.Px(40);
 		if (name != m_Label || nameW != m_FitW)
 		{
 			m_Label = name;
 			m_FitW = nameW;
 			DZS_W.FitText(m_Name, DZS_Texts.Upper(name), nameW);
 		}
-		DZS_W.Place(m_Name, pad, 0, nameW, h);
+		DZS_W.Place(m_Name, lead, 0, nameW, h);
 		m_Count.SetText(count.ToString());
 		DZS_W.Place(m_Count, w - pad - DZS_Scale.Px(40), 0, DZS_Scale.Px(40), h);
 	}
 
-	void Show(bool s) { m_Bg.Show(s); }
+	void Show(bool s) { m_Hit.m_W.Show(s); }
+
+	override void OnHitClick(DZS_Hit h, int button)
+	{
+		if (button == MouseState.LEFT && m_Group != "-")
+			m_Panel.ToggleGroup(m_Group);
+	}
 }
 
-// Catalog bar: search, recent row, every category as an icon cell (fixed, never scrolls), the chosen category's name
-// and its groups as chips, the list with one heading per group (only visible rows are built; the heading of the
-// group at the top stays put), foot with "All objects in full screen". A chip rolls the list to its group; the chip
-// of the group at the top is lit.
+// Catalog bar: search, recent row, every category as an icon cell (fixed, never scrolls), the list with one heading
+// per group (only visible rows are built; the heading of the open group at the top stays put), foot with "All objects
+// in full screen". A heading folds its group: a large category (more than OPEN_GROUPS groups and more than OPEN_ITEMS
+// hits) starts with every group folded, a small one open.
 class DZS_CatalogPanel : DZS_PanelContent
 {
 	DZS_CatalogPlugin m_P;
@@ -378,17 +403,6 @@ class DZS_CatalogPanel : DZS_PanelContent
 	protected TextWidget m_RecentEmpty;
 	protected ref array<ref DZS_Button> m_CatCells;
 	protected ref array<string> m_CatTips;
-	protected TextWidget m_CatName;
-	protected TextWidget m_CatCount;
-	protected ref DZS_CatChipWheel m_ChipWheel;
-	protected ref DZS_Hit m_ChipClip;
-	protected Widget m_ChipBar;
-	protected ref array<ref DZS_Button> m_Chips;
-	protected string m_ChipsFor = "-";
-	protected float m_ChipScroll;
-	protected float m_ChipContentH;
-	protected float m_ChipViewH;
-	protected string m_ChipLit;
 	protected Widget m_ListLine;
 	protected Widget m_ListClip;
 	protected ref DZS_Hit m_ListHit;
@@ -413,6 +427,12 @@ class DZS_CatalogPanel : DZS_PanelContent
 	protected int m_SlotsRev = -1;
 	protected bool m_Sectioned;
 	protected string m_ScrollToGroup;
+	// groups folded in or out by hand, for the category and search text in m_OpenFor; others follow m_DefaultOpen
+	protected ref map<string, bool> m_Open;
+	protected string m_OpenFor = "-";
+	protected int m_OpenRev;
+	protected int m_SlotsOpenRev = -1;
+	protected bool m_DefaultOpen = true;
 	protected float m_W;
 	protected float m_H;
 	protected float m_ListY;
@@ -420,14 +440,12 @@ class DZS_CatalogPanel : DZS_PanelContent
 	float m_Scroll;
 	protected bool m_Built;
 	static const float ROW_H = 48;
-	static const float SECTION_H = 24;
+	static const float SECTION_H = 28;
+	static const int OPEN_GROUPS = 3;
+	static const int OPEN_ITEMS = 60;
 	static const float CELL_H = 32;
 	static const float CELL_MIN_W = 34;
 	static const float CELL_GAP = 3;
-	static const float CHIP_H = 22;
-	static const float CHIP_GAP = 4;
-	// share of the bar the chips may take; Items has 31 groups, more than that rolls inside the chips
-	static const float CHIP_SHARE = 0.2;
 
 	void DZS_CatalogPanel(DZS_CatalogPlugin p)
 	{
@@ -452,15 +470,6 @@ class DZS_CatalogPanel : DZS_PanelContent
 		m_RecentEmpty.SetText(DZS_Texts.Get("catalog.recent.empty"));
 		m_CatCells = new array<ref DZS_Button>();
 		m_CatTips = new array<string>();
-		m_CatName = DZS_W.Text(m_Root, DZS_Font.READ, 13, DZS_Color.Get("text"));
-		m_CatCount = DZS_W.Text(m_Root, DZS_Font.MONO, 11, DZS_Color.Get("textQuiet"), false, true);
-		m_ChipWheel = new DZS_CatChipWheel();
-		m_ChipWheel.m_Panel = this;
-		m_ChipClip = new DZS_Hit(m_Root, m_ChipWheel, "catalog.chips");
-		m_ChipClip.m_Surface = true;
-		m_ChipClip.m_W.SetFlags(WidgetFlags.CLIPCHILDREN);
-		m_ChipBar = DZS_W.Panel(m_ChipClip.m_W, DZS_Color.Get("lineStrong"));
-		m_Chips = new array<ref DZS_Button>();
 		m_ListLine = DZS_W.Panel(m_Root, DZS_Color.Get("line"));
 		m_ListHit = new DZS_Hit(m_Root, null, "catalog.list");
 		m_ListHit.m_Surface = true;
@@ -469,7 +478,7 @@ class DZS_CatalogPanel : DZS_PanelContent
 		m_Rows = new array<ref DZS_CatTile>();
 		m_Sections = new array<ref DZS_CatSection>();
 		// in the bar, not in the list, so it stands over rows the list builds later
-		m_Sticky = new DZS_CatSection(m_Root);
+		m_Sticky = new DZS_CatSection(m_Root, this);
 		m_ScrollBar = DZS_W.Panel(m_Root, DZS_Color.Get("lineStrong"));
 		m_Empty = new DZS_CatEmpty(m_ListClip);
 		m_Empty.m_B1.m_OnClick.Insert(OnEmptyButton1);
@@ -484,6 +493,7 @@ class DZS_CatalogPanel : DZS_PanelContent
 		m_EntryTop = new array<float>();
 		m_GroupTop = new map<string, float>();
 		m_GroupCount = new map<string, int>();
+		m_Open = new map<string, bool>();
 		m_Built = true;
 	}
 
@@ -513,22 +523,25 @@ class DZS_CatalogPanel : DZS_PanelContent
 		m_P.SetCategory(b.m_Tag);
 	}
 
-	// A chip rolls the list to its group; a group chosen elsewhere (full screen, test command) gives way to the whole
-	// category first.
-	void OnChip(DZS_Button b)
+	bool GroupOpen(string group)
 	{
-		m_ScrollToGroup = b.m_Tag;
-		if (m_P.m_Group != "")
-			m_P.SetGroup("");
-		DZS_Log.Info("catalog: chip " + m_P.m_Cat + "/" + b.m_Tag);
+		if (m_Open.Contains(group))
+			return m_Open.Get(group);
+		return m_DefaultOpen;
 	}
 
-	bool ChipWheel(int delta)
+	// Folding a group whose heading stands at the top keeps that heading in view.
+	void ToggleGroup(string group)
 	{
-		if (m_ChipContentH <= m_ChipViewH)
-			return false;
-		m_ChipScroll = Math.Clamp(m_ChipScroll - delta * DZS_Scale.Px(CHIP_H + CHIP_GAP), 0, m_ChipContentH - m_ChipViewH);
-		return true;
+		bool open = !GroupOpen(group);
+		m_Open.Set(group, open);
+		m_OpenRev++;
+		if (!open && m_GroupTop.Contains(group) && m_GroupTop.Get(group) * DZS_Scale.Factor() < m_Scroll)
+			m_ScrollToGroup = group;
+		string state = "folded";
+		if (open)
+			state = "open";
+		DZS_Log.Info("catalog: group " + group + " " + state);
 	}
 
 	// One icon cell per category; returns the height they take.
@@ -588,87 +601,6 @@ class DZS_CatalogPanel : DZS_PanelContent
 		return DZS_CatalogPlugin.CategoryIcon(key);
 	}
 
-	protected void RebuildChips()
-	{
-		foreach (DZS_Button old : m_Chips)
-			old.m_Hit.Destroy();
-		m_Chips.Clear();
-		m_ChipScroll = 0;
-		m_ChipLit = "";
-		if (!m_Sectioned)
-			return;
-		array<DZS_CatGroup> groups = m_P.m_Store.GroupsOf(m_P.m_Cat);
-		foreach (DZS_CatGroup g : groups)
-		{
-			DZS_Button b = new DZS_Button(m_ChipClip.m_W, "chip", g.m_Name, "", CHIP_H);
-			b.m_Tag = g.m_Key;
-			b.m_OnClick.Insert(OnChip);
-			m_Chips.Insert(b);
-		}
-	}
-
-	// The chips wrap into lines; returns the height they take.
-	protected float LayoutChips(float x, float y, float w)
-	{
-		string want = m_P.m_Cat + "/" + m_SlotsRev.ToString();
-		if (m_Sectioned)
-			want += "/sections";
-		if (want != m_ChipsFor)
-		{
-			m_ChipsFor = want;
-			RebuildChips();
-		}
-		bool any = m_Chips.Count() > 0;
-		m_ChipClip.m_W.Show(any);
-		if (!any)
-			return 0;
-		float ch = DZS_Scale.Px(CHIP_H);
-		float gap = DZS_Scale.Px(CHIP_GAP);
-		float cx = 0;
-		float cy = 0;
-		string lit = TopGroup();
-		float litTop = 0;
-		foreach (DZS_Button b : m_Chips)
-		{
-			string label = m_P.m_Store.GroupNameOf(m_P.m_Cat, b.m_Tag) + " " + m_GroupCount.Get(b.m_Tag).ToString();
-			if (label != b.GetLabel())
-				b.SetLabel(label);
-			float bw = Math.Min(b.GetWidth(), w);
-			if (cx > 0 && cx + bw > w)
-			{
-				cx = 0;
-				cy += ch + gap;
-			}
-			b.SetOn(b.m_Tag == lit);
-			b.SetEnabled(m_GroupCount.Get(b.m_Tag) > 0);
-			if (b.m_Tag == lit)
-				litTop = cy;
-			b.Place(cx, cy - m_ChipScroll);
-			cx += bw + gap;
-		}
-		m_ChipContentH = cy + ch;
-		m_ChipViewH = Math.Min(m_ChipContentH, Math.Max(m_H * CHIP_SHARE, 2 * ch + gap));
-		if (lit != m_ChipLit)
-		{
-			m_ChipLit = lit;
-			if (litTop < m_ChipScroll)
-				m_ChipScroll = litTop;
-			if (litTop + ch > m_ChipScroll + m_ChipViewH)
-				m_ChipScroll = litTop + ch - m_ChipViewH;
-		}
-		m_ChipScroll = Math.Clamp(m_ChipScroll, 0, m_ChipContentH - m_ChipViewH);
-		m_ChipClip.Place(x, y, w, m_ChipViewH);
-		bool more = m_ChipContentH > m_ChipViewH;
-		m_ChipBar.Show(more);
-		if (more)
-		{
-			float bh = Math.Max(DZS_Scale.Px(12), m_ChipViewH * m_ChipViewH / m_ChipContentH);
-			float by = (m_ChipViewH - bh) * m_ChipScroll / (m_ChipContentH - m_ChipViewH);
-			DZS_W.Place(m_ChipBar, w - DZS_Scale.Px(3), by, DZS_Scale.Px(3), bh);
-		}
-		return m_ChipViewH;
-	}
-
 	// The list's slots: in a category with groups a heading before each group (the plugin keeps the list in
 	// group order), else only rows.
 	protected void RebuildSlots()
@@ -684,23 +616,41 @@ class DZS_CatalogPanel : DZS_PanelContent
 		m_EntryTop.Clear();
 		m_GroupTop.Clear();
 		m_GroupCount.Clear();
+		string openFor = m_P.m_Cat + "\n" + m_P.QueryText();
+		if (openFor != m_OpenFor)
+		{
+			m_OpenFor = openFor;
+			m_Open.Clear();
+		}
+		m_SlotsOpenRev = m_OpenRev;
+		if (m_Sectioned)
+		{
+			foreach (DZS_CatEntry counted : items)
+				m_GroupCount.Set(counted.m_Group, m_GroupCount.Get(counted.m_Group) + 1);
+			m_DefaultOpen = m_GroupCount.Count() <= OPEN_GROUPS || items.Count() <= OPEN_ITEMS;
+		}
 		float top = 0;
 		string current = "-";
+		bool shown = true;
+		float headTop = 0;
 		for (int i = 0; i < items.Count(); i++)
 		{
 			DZS_CatEntry e = items[i];
-			if (m_Sectioned)
+			if (m_Sectioned && e.m_Group != current)
 			{
-				m_GroupCount.Set(e.m_Group, m_GroupCount.Get(e.m_Group) + 1);
-				if (e.m_Group != current)
-				{
-					current = e.m_Group;
-					m_SlotEntry.Insert(-1);
-					m_SlotTop.Insert(top);
-					m_SlotGroup.Insert(current);
-					m_GroupTop.Set(current, top);
-					top += SECTION_H;
-				}
+				current = e.m_Group;
+				shown = GroupOpen(current);
+				headTop = top;
+				m_SlotEntry.Insert(-1);
+				m_SlotTop.Insert(top);
+				m_SlotGroup.Insert(current);
+				m_GroupTop.Set(current, top);
+				top += SECTION_H;
+			}
+			if (!shown)
+			{
+				m_EntryTop.Insert(headTop);
+				continue;
 			}
 			m_SlotEntry.Insert(i);
 			m_SlotTop.Insert(top);
@@ -713,7 +663,7 @@ class DZS_CatalogPanel : DZS_PanelContent
 
 	protected bool SlotsStale()
 	{
-		return m_SlotsFor != m_P.ListItems() || m_SlotsCat != m_P.m_Cat || m_SlotsRev != m_P.m_Store.m_GroupRev;
+		return m_SlotsFor != m_P.ListItems() || m_SlotsCat != m_P.m_Cat || m_SlotsRev != m_P.m_Store.m_GroupRev || m_SlotsOpenRev != m_OpenRev;
 	}
 
 	// Group of the heading at the top of the list (the one that stays put).
@@ -767,6 +717,13 @@ class DZS_CatalogPanel : DZS_PanelContent
 			RebuildSlots();
 		if (i < 0 || i >= m_EntryTop.Count())
 			return;
+		string group = m_P.ListAt(i).m_Group;
+		if (m_Sectioned && !GroupOpen(group))
+		{
+			m_Open.Set(group, true);
+			m_OpenRev++;
+			RebuildSlots();
+		}
 		float f = DZS_Scale.Factor();
 		float top = m_EntryTop[i] * f;
 		float rowH = DZS_Scale.Px(ROW_H);
@@ -830,23 +787,8 @@ class DZS_CatalogPanel : DZS_PanelContent
 			y += rs + DZS_Scale.Px(10);
 		foreach (DZS_Button cell : m_CatCells)
 			cell.Show(!layer);
-		m_CatName.Show(!layer);
-		m_CatCount.Show(!layer);
-		if (layer)
-			m_ChipClip.m_W.Show(false);
-		else
-		{
+		if (!layer)
 			y += LayoutCells(pad, y, m_W - 2 * pad) + DZS_Scale.Px(10);
-			float th = DZS_Scale.Px(20);
-			DZS_W.Place(m_CatName, pad, y, m_W - 2 * pad - DZS_Scale.Px(56), th);
-			m_CatName.SetText(m_P.CategoryName(m_P.m_Cat));
-			m_CatCount.SetText(m_P.ListCount().ToString());
-			DZS_W.Place(m_CatCount, m_W - pad - DZS_Scale.Px(56), y, DZS_Scale.Px(56), th);
-			y += th + DZS_Scale.Px(6);
-			float chips = LayoutChips(pad, y, m_W - 2 * pad);
-			if (chips > 0)
-				y += chips + DZS_Scale.Px(8);
-		}
 		DZS_W.Place(m_ListLine, 0, y, m_W, 1);
 		y += 1;
 		float footH = DZS_Scale.Px(48);
@@ -900,12 +842,12 @@ class DZS_CatalogPanel : DZS_PanelContent
 				if (idx < 0)
 				{
 					if (sectionsUsed >= m_Sections.Count())
-						m_Sections.Insert(new DZS_CatSection(m_ListClip));
+						m_Sections.Insert(new DZS_CatSection(m_ListClip, this));
 					DZS_CatSection sec = m_Sections[sectionsUsed];
 					sectionsUsed++;
 					sec.Show(true);
 					string gk = m_SlotGroup[s];
-					sec.Place(sy, m_W, sh, m_P.m_Store.GroupNameOf(m_P.m_Cat, gk), m_GroupCount.Get(gk));
+					sec.Place(sy, m_W, sh, gk, m_P.m_Store.GroupNameOf(m_P.m_Cat, gk), m_GroupCount.Get(gk), GroupOpen(gk));
 				}
 				else if (idx < n)
 				{
@@ -934,10 +876,17 @@ class DZS_CatalogPanel : DZS_PanelContent
 		for (int j = sectionsUsed; j < m_Sections.Count(); j++)
 			m_Sections[j].Show(false);
 		string top = TopGroup();
-		bool sticky = !empty && top != "";
+		bool sticky = !empty && top != "" && GroupOpen(top) && m_GroupTop.Get(top) * f < m_Scroll;
+		if (sticky)
+		{
+			// gives way to the next heading as it arrives
+			int next = FirstSlot(m_Scroll / f + SECTION_H);
+			if (next < m_SlotTop.Count() && m_SlotEntry[next] < 0 && m_SlotGroup[next] != top)
+				sticky = false;
+		}
 		m_Sticky.Show(sticky);
 		if (sticky)
-			m_Sticky.Place(m_ListY, m_W, DZS_Scale.Px(SECTION_H), m_P.m_Store.GroupNameOf(m_P.m_Cat, top), m_GroupCount.Get(top));
+			m_Sticky.Place(m_ListY, m_W, DZS_Scale.Px(SECTION_H), top, m_P.m_Store.GroupNameOf(m_P.m_Cat, top), m_GroupCount.Get(top), true);
 		m_P.Hover(hovered);
 		float total = m_ContentRef * f;
 		bool bar = total > m_ListH && !empty;

@@ -644,6 +644,8 @@ class DZS_CatalogPlugin : DZS_Plugin
 		return res;
 	}
 
+	string QueryText() { return m_Query; }
+
 	int ListCount()
 	{
 		if (!m_Store.IsReady() || !m_List)
