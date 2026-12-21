@@ -96,7 +96,9 @@
 #group	items	containers	Behälter	Containers
 #group	items	medical	Medizin	Medical
 #group	items	farming	Anbau und Fallen	Farming and traps
-#group	lights	all	Licht	Light
+#group	lights	switchable	Muss eingeschaltet werden	Needs switching on
+#group	lights	unlit	Lampen ohne Licht	Lamps without light
+#group	lights	self-lit	Leuchtet von selbst	Glows on its own
 #group	plants	conifers	Nadelbäume	Conifers
 #group	plants	trees	Birken und weitere Laubbäume	Birches and other broadleaves
 #group	plants	grass	Gras und Getreide	Grass and crops
@@ -495,7 +497,6 @@ Land_Underground_Corridor_Connector_Inv	buildings	Untergrund Gang Verbinder	unde
 Land_Underground_Corridor_Main_Both	buildings	Untergrund Gang, Haupt beidseitig	underground corridor, main both sides	underground
 Land_Underground_Corridor_Main_Left	buildings	Untergrund Gang, Haupt links	underground corridor, main left	underground
 Land_Underground_Corridor_Main_Right	buildings	Untergrund Gang, Haupt rechts	underground corridor, main right	underground
-Land_Underground_Entrance	buildings	Untergrund Eingang	underground entrance	underground
 Land_Underground_Floor_Comms	buildings	Untergrund Etage Funk	underground floor comms	underground
 Land_Underground_Floor_Crew	buildings	Untergrund Etage Mannschaft	underground floor crew	underground
 Land_Underground_Panel	buildings	Untergrund Platte	underground panel	underground
@@ -504,7 +505,6 @@ Land_Underground_Stairs_Block	buildings	Untergrund Treppe Block	underground stai
 Land_Underground_Stairs_Block_Corridor	buildings	Untergrund Treppe Block Gang	underground stairs block corridor	underground
 Land_Underground_Stairs_Block_Corridor_NoDoor	buildings	Untergrund Treppe Block Gang Tür	underground stairs block corridor door	underground
 Land_Underground_Stairs_Block_Terminator	buildings	Untergrund Treppe Block Abschluss	underground stairs block end piece	underground
-Land_Underground_Stairs_Exit	buildings	Untergrund Treppe Ausgang	underground stairs exit	underground
 Land_Underground_Stairs_Start	buildings	Untergrund Treppe Start	underground stairs start	underground
 Land_Underground_Storage_Ammo	buildings	Untergrund Lager Munition	underground storage ammo	underground
 Land_Underground_Storage_Ammo2	buildings	Untergrund Lager Munition 2	underground storage ammo 2	underground
@@ -1247,7 +1247,6 @@ Land_Barn_Metal_Big_Grey	industry	Scheune, Metall groß grau	barn, metal big gre
 Land_Barn_Wood1	industry	Scheune, Holz 1	barn, wood 1	farms
 Land_Barn_Wood2	industry	Scheune, Holz 2	barn, wood 2	farms
 Land_Boathouse	industry	Bootshaus	boathouse	harbour
-Land_Buoy	industry	Boje	buoy	harbour
 Land_Cementworks_Conveyorhall	industry	Zementwerk Förderhalle	cement works conveyor hall	works
 Land_CementWorks_ExpeditionA	industry	Zement Werk Expedition A	cement works expedition A	works
 Land_CementWorks_ExpeditionB	industry	Zement Werk Expedition B	cement works expedition B	works
@@ -1369,7 +1368,6 @@ Land_Misc_Through_Static_Frozen	industry	Durchfahrt, gefroren	passage, frozen	mi
 Land_Misc_Through_Trailer_Frozen	industry	Durchfahrt Anhänger, gefroren	passage trailer, frozen	misc
 Land_Misc_WoodenCrate_Spawn	industry	Kiste, Holz	crate, wooden	misc
 Land_Misc_WoodenCrate_Spawn_DE	industry	Kiste, Holz wüstenfarben	crate, wooden desert	misc
-Land_MooringBuoy	industry	Anleger Boje	mooring buoy	harbour
 Land_MooringBuoyNasdara	industry	Anleger Boje	mooring buoy	harbour
 Land_Oil_DrillTower	industry	Öl Bohr Turm	oil drill tower	mines
 Land_Oil_Pump	industry	Öl Pumpe	oil pump	mines
@@ -1436,7 +1434,6 @@ Land_Workshop3	industry	Werkstatt 3	workshop 3	works
 Land_Workshop4	industry	Werkstatt 4	workshop 4	works
 Land_Workshop5	industry	Werkstatt 5	workshop 5	works
 Land_Workshop_FuelStation	industry	Werkstatt Treibstoff Station	workshop fuel station	works
-Misc_TirePile_Burning_DE	industry	Reifen Haufen, brennend wüstenfarben	tire pile, burning desert	misc
 StaticObj_Barn_CowshedA	industry	Scheune Kuhstall A	barn cowshed A	farms
 StaticObj_Barn_CowshedB	industry	Scheune Kuhstall B	barn cowshed B	farms
 StaticObj_Barn_CowshedC	industry	Scheune Kuhstall C	barn cowshed C	farms
@@ -3906,57 +3903,67 @@ ZSh3PilotHelmet_Green	items			helmets
 Zucchini	items			food
 ZucchiniSeeds	items			farming
 ZucchiniSeedsPack	items			farming
-Ammo_Flare	lights			all
-Ammo_FlareBlue	lights			all
-Ammo_FlareGreen	lights			all
-Ammo_FlareRed	lights			all
-BarrelHoles_Blue	lights			all
-BarrelHoles_Green	lights			all
-BarrelHoles_Red	lights			all
-BarrelHoles_Yellow	lights			all
-Candle	lights			all
-Chemlight_Blue	lights			all
-Chemlight_FarBubble	lights			all
-Chemlight_Green	lights			all
-Chemlight_NearBubble	lights			all
-Chemlight_Red	lights			all
-Chemlight_White	lights			all
-Chemlight_Yellow	lights			all
-Fireplace	lights			all
-FireplaceFireBarrel	lights			all
-FireplaceIndoor	lights			all
-FireplaceTandoor	lights			all
-Flashlight	lights			all
-Headtorch_Black	lights			all
-Headtorch_Grey	lights			all
-Land_Lamp_City1_amp	lights	Lampe Verstärker, Stadt 1	lamp amplifier, city 1	all
-Land_Power_Pole_Conc4_Lamp_Amp	lights	Strom Mast Lampe Verstärker, Beton 4	power pole lamp amplifier, concrete 4	all
-Land_Power_Pole_Wood1_Lamp_Amp	lights	Strom Mast Lampe Verstärker, Holz 1	power pole lamp amplifier, wood 1	all
-LongTorch	lights			all
-Misc_Spotlight	lights			all
-OvenIndoor	lights			all
-PortableGasLamp	lights			all
-Raycaster	lights			all
-Roadflare	lights			all
-Spotlight	lights			all
-StaticObj_Airfield_Lamp	lights	Flugfeld Lampe	airfield lamp	all
-StaticObj_fireplace_spot_snow	lights			all
-StaticObj_Furniture_fireplace_grill	lights			all
-StaticObj_Furniture_fluor_lamp	lights			all
-StaticObj_Furniture_hangar_lamp	lights	Hangar Lampe	hangar lamp	all
-StaticObj_Furniture_luxury_lamp	lights	Lampe, Luxus	lamp, luxury	all
-StaticObj_Lamp_City1	lights	Lampe, Stadt 1	lamp, city 1	all
-StaticObj_Lamp_City2	lights	Lampe, Stadt 2	lamp, city 2	all
-StaticObj_Lamp_City3	lights	Lampe, Stadt 3	lamp, city 3	all
-StaticObj_Lamp_Decorative	lights			all
-StaticObj_Lamp_Halogen	lights			all
-StaticObj_Lamp_Harbour	lights			all
-StaticObj_Lamp_Ind	lights	Lampe, Industrie	lamp, industrial	all
-StaticObj_Lamp_Rail	lights	Lampe Gleis	lamp rail	all
-StaticObj_Lamp_Stadium	lights	Lampe Stadion	lamp stadium	all
-StaticObj_Power_Pole_Wood4_Lamp	lights	Strom Mast Lampe, Holz 4	power pole lamp, wood 4	all
-Torch	lights			all
-Torch_Video	lights			all
+Ammo_Flare	lights			switchable
+Ammo_FlareBlue	lights			switchable
+Ammo_FlareGreen	lights			switchable
+Ammo_FlareRed	lights			switchable
+BarrelHoles_Blue	lights			switchable
+BarrelHoles_Green	lights			switchable
+BarrelHoles_Red	lights			switchable
+BarrelHoles_Yellow	lights			switchable
+Bonfire	lights			self-lit
+Candle	lights			switchable
+Chemlight_Blue	lights			switchable
+Chemlight_FarBubble	lights			switchable
+Chemlight_Green	lights			switchable
+Chemlight_NearBubble	lights			switchable
+Chemlight_Red	lights			switchable
+Chemlight_White	lights			switchable
+Chemlight_Yellow	lights			switchable
+ChristmasTree	lights			self-lit
+ChristmasTree_Green	lights			self-lit
+Fireplace	lights			switchable
+FireplaceFireBarrel	lights			switchable
+FireplaceIndoor	lights			switchable
+FireplaceTandoor	lights			switchable
+Flashlight	lights			switchable
+Headtorch_Black	lights			switchable
+Headtorch_Grey	lights			switchable
+Land_Buoy	lights	Boje	buoy	self-lit
+Land_Lamp_City1_amp	lights	Lampe Verstärker, Stadt 1	lamp amplifier, city 1	unlit
+Land_MooringBuoy	lights	Anleger Boje	mooring buoy	self-lit
+Land_Power_Pole_Conc4_Lamp_Amp	lights	Strom Mast Lampe Verstärker, Beton 4	power pole lamp amplifier, concrete 4	unlit
+Land_Power_Pole_Wood1_Lamp_Amp	lights	Strom Mast Lampe Verstärker, Holz 1	power pole lamp amplifier, wood 1	unlit
+Land_Underground_Entrance	lights	Untergrund Eingang	underground entrance	self-lit
+Land_Underground_Stairs_Exit	lights	Untergrund Treppe Ausgang	underground stairs exit	self-lit
+LongTorch	lights			switchable
+Misc_Spotlight	lights			unlit
+Misc_TirePile_Burning_DE	lights	Reifen Haufen, brennend wüstenfarben	tire pile, burning desert	self-lit
+OvenIndoor	lights			switchable
+PortableGasLamp	lights			switchable
+Raycaster	lights			switchable
+Roadflare	lights			switchable
+Spotlight	lights			switchable
+StaticObj_Airfield_Lamp	lights	Flugfeld Lampe	airfield lamp	unlit
+StaticObj_fireplace_spot_snow	lights			unlit
+StaticObj_Furniture_fireplace_grill	lights			unlit
+StaticObj_Furniture_fluor_lamp	lights			unlit
+StaticObj_Furniture_hangar_lamp	lights	Hangar Lampe	hangar lamp	unlit
+StaticObj_Furniture_luxury_lamp	lights	Lampe, Luxus	lamp, luxury	unlit
+StaticObj_Lamp_City1	lights	Lampe, Stadt 1	lamp, city 1	unlit
+StaticObj_Lamp_City2	lights	Lampe, Stadt 2	lamp, city 2	unlit
+StaticObj_Lamp_City3	lights	Lampe, Stadt 3	lamp, city 3	unlit
+StaticObj_Lamp_Decorative	lights			unlit
+StaticObj_Lamp_Halogen	lights			unlit
+StaticObj_Lamp_Harbour	lights			unlit
+StaticObj_Lamp_Ind	lights	Lampe, Industrie	lamp, industrial	unlit
+StaticObj_Lamp_Rail	lights	Lampe Gleis	lamp rail	unlit
+StaticObj_Lamp_Stadium	lights	Lampe Stadion	lamp stadium	unlit
+StaticObj_Power_Pole_Wood4_Lamp	lights	Strom Mast Lampe, Holz 4	power pole lamp, wood 4	unlit
+StaticObj_Roadblock_Wood_Small	lights	Straßensperre, Holz klein	roadblock, wood small	self-lit
+Torch	lights			switchable
+Torch_Video	lights			switchable
+Wreck_SantasSleigh	lights	Wrack Weihnachtsmann Schlitten	wreck Santa's sleigh	self-lit
 BunkerBroadcastProxy	military			misc
 Land_Airfield_Hangar_Desert	military	Flugfeld Hangar, wüstenfarben	airfield hangar, desert	airfield
 Land_Airfield_Hangar_Green	military	Flugfeld Hangar, grün	airfield hangar, green	airfield
@@ -4250,7 +4257,6 @@ StaticObj_Roadblock_CncBlocks_short	military	Straßensperre Blöcke, Beton kurz	
 StaticObj_Roadblock_Pillbox	military	Straßensperre Bunkerstand	roadblock pillbox	barriers
 StaticObj_Roadblock_Wood_Long	military	Straßensperre, Holz lang	roadblock, wood long	barriers
 StaticObj_Roadblock_Wood_Long_DE	military	Straßensperre, Holz lang wüstenfarben	roadblock, wood long desert	barriers
-StaticObj_Roadblock_Wood_Small	military	Straßensperre, Holz klein	roadblock, wood small	barriers
 StaticObj_Roadblock_Wood_Small_DE	military	Straßensperre, Holz klein wüstenfarben	roadblock, wood small desert	barriers
 StaticObj_RocketBase_FuelLine_01_30	military	Rakete Basis Treibstoff Linie 01 30	rocket base fuel line 01 30	buildings
 StaticObj_RocketBase_FuelLine_01_6m	military	Rakete Basis Treibstoff Linie 01 6 m	rocket base fuel line 01 6 m	buildings
@@ -4279,7 +4285,6 @@ StaticObj_Tisy_RadarPlatform_Bot	military	Radar Bahnsteig, unten	radar platform,
 StaticObj_Tisy_RadarPlatform_Mid	military	Radar Bahnsteig, Mitte	radar platform, middle	buildings
 AnniversaryMusicSource	other			all
 AnniversarySpotLight	other			all
-Bonfire	other			all
 NonStrategic	other			all
 PissGround	other			all
 ShitGround	other			all
@@ -4288,8 +4293,6 @@ StaticObj_PartyTent	other			all
 Strategic	other			all
 VomitBloodGround	other			all
 VomitGround	other			all
-ChristmasTree	plants			trees
-ChristmasTree_Green	plants			trees
 DZ\plants\bush\b_betulaHumilis_1s.p3d	plants			bushes
 DZ\plants\bush\b_corylusAvellana_1f.p3d	plants			bushes
 DZ\plants\bush\b_corylusAvellana_2s.p3d	plants			bushes
@@ -7014,5 +7017,4 @@ StaticObj_Wreck_Ural	wrecks	Wrack Ural	wreck Ural	tanks
 StaticObj_Wreck_Ural_DE	wrecks	Wrack Ural, wüstenfarben	wreck Ural, desert	tanks
 Wreck_Mi8	wrecks	Wrack Mi 8	wreck Mi 8	aircraft
 Wreck_Mi8_Crashed	wrecks	Wrack Mi, abgestürzt 8	wreck Mi, crashed 8	aircraft
-Wreck_SantasSleigh	wrecks	Wrack Weihnachtsmann Schlitten	wreck Santa's sleigh	aircraft
 Wreck_UH1Y	wrecks	Wrack UH 1 Y	wreck UH 1 Y	aircraft

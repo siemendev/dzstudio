@@ -1357,6 +1357,9 @@ class DZS_CatalogPlugin : DZS_Plugin
 		DZS_Texts.Add("catalog.fact.content", "Inhalt", "Content");
 		DZS_Texts.Add("catalog.fact.spawns", "spawnt ✓", "spawns ✓");
 		DZS_Texts.Add("catalog.fact.light", "spawnt ✓ · leuchtet: ungeprüft", "spawns ✓ · lights: unchecked");
+		DZS_Texts.Add("catalog.fact.light.self-lit", "spawnt ✓ · leuchtet von selbst", "spawns ✓ · glows on its own");
+		DZS_Texts.Add("catalog.fact.light.switchable", "spawnt ✓ · leuchtet erst eingeschaltet", "spawns ✓ · glows once switched on");
+		DZS_Texts.Add("catalog.fact.light.unlit", "spawnt ✓ · leuchtet nicht", "spawns ✓ · gives no light");
 		DZS_Texts.Add("catalog.fact.unused", "nicht verwendet", "not used");
 		DZS_Texts.Add("catalog.fact.inGroup", "%1 × in %2", "%1 × in %2");
 		DZS_Texts.Add("catalog.fact.moreGroups", "+ %1 Gruppen", "+ %1 groups");

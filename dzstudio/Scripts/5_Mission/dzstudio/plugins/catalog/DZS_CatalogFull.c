@@ -897,7 +897,12 @@ class DZS_CatalogFull : DZS_CatFilterOwner
 			else if (e.m_Badge != "")
 				values.Insert(DZS_Texts.Get("catalog.fact.pcOnly"));
 			else if (e.m_Cat == "lights")
-				values.Insert(DZS_Texts.Get("catalog.fact.light"));
+			{
+				string lightFact = "catalog.fact.light";
+				if (e.m_Group == "self-lit" || e.m_Group == "switchable" || e.m_Group == "unlit")
+					lightFact = lightFact + "." + e.m_Group;
+				values.Insert(DZS_Texts.Get(lightFact));
+			}
 			else
 				values.Insert(DZS_Texts.Get("catalog.fact.spawns"));
 			labels.Insert(DZS_Texts.Get("catalog.fact.project"));
