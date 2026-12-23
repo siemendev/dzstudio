@@ -340,7 +340,8 @@ class DZS_SpawnsBase : Managed
 
 	protected void Kept(DZS_Instance inst, array<ref DZS_SpawnPoint> points)
 	{
-		array<ref DZS_Json> kch = DZS_KeptBlocks.Entries(inst, "changes", "spawnPosition");
+		DZS_Json kept = DZS_KeptBlocks.From(inst);
+		array<ref DZS_Json> kch = DZS_KeptBlocks.Entries(kept, "changes", "spawnPosition");
 		foreach (DZS_Json kc : kch)
 		{
 			DZS_Json key = kc.Get("key");
@@ -380,14 +381,14 @@ class DZS_SpawnsBase : Managed
 			}
 		}
 		map<string, string> evNames = new map<string, string>();
-		array<ref DZS_Json> kev = DZS_KeptBlocks.Entries(inst, "blocks", "event");
+		array<ref DZS_Json> kev = DZS_KeptBlocks.Entries(kept, "blocks", "event");
 		foreach (DZS_Json ke : kev)
 		{
 			DZS_Json ed = ke.Get("data");
 			if (ed && ed.IsObj())
 				evNames.Set(ke.GetStr("id"), ed.GetStr("name"));
 		}
-		array<ref DZS_Json> kbl = DZS_KeptBlocks.Entries(inst, "blocks", "spawnPosition");
+		array<ref DZS_Json> kbl = DZS_KeptBlocks.Entries(kept, "blocks", "spawnPosition");
 		foreach (DZS_Json kb : kbl)
 		{
 			DZS_Json d = kb.Get("data");

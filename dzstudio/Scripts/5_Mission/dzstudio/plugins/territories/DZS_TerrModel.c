@@ -647,7 +647,8 @@ class DZS_TerrBase : Managed
 
 	protected void Kept(DZS_Instance inst, array<ref DZS_TerrZone> zones)
 	{
-		array<ref DZS_Json> kch = DZS_KeptBlocks.Entries(inst, "changes", "territoryZone");
+		DZS_Json kept = DZS_KeptBlocks.From(inst);
+		array<ref DZS_Json> kch = DZS_KeptBlocks.Entries(kept, "changes", "territoryZone");
 		foreach (DZS_Json kc : kch)
 		{
 			DZS_Json key = kc.Get("key");
@@ -680,14 +681,14 @@ class DZS_TerrBase : Managed
 			}
 		}
 		map<string, string> terrFiles = new map<string, string>();
-		array<ref DZS_Json> ktr = DZS_KeptBlocks.Entries(inst, "blocks", "territory");
+		array<ref DZS_Json> ktr = DZS_KeptBlocks.Entries(kept, "blocks", "territory");
 		foreach (DZS_Json kt : ktr)
 		{
 			DZS_Json td = kt.Get("data");
 			if (td && td.IsObj())
 				terrFiles.Set(kt.GetStr("id"), td.GetStr("file"));
 		}
-		array<ref DZS_Json> kbl = DZS_KeptBlocks.Entries(inst, "blocks", "territoryZone");
+		array<ref DZS_Json> kbl = DZS_KeptBlocks.Entries(kept, "blocks", "territoryZone");
 		foreach (DZS_Json kb : kbl)
 		{
 			DZS_Json d = kb.Get("data");

@@ -134,11 +134,11 @@ class DZS_KeptBlocks
 		return kept;
 	}
 
-	// The kept blocks ('list' "blocks") or changes ("changes") of a kind; the layers show them read-only.
-	static array<ref DZS_Json> Entries(DZS_Instance inst, string list, string kind)
+	// The kept blocks ('list' "blocks") or changes ("changes") of a kind, of entries From read; the layers show them
+	// read-only.
+	static array<ref DZS_Json> Entries(DZS_Json kept, string list, string kind)
 	{
 		array<ref DZS_Json> r = new array<ref DZS_Json>();
-		DZS_Json kept = From(inst);
 		if (!kept)
 			return r;
 		DZS_Json part = kept.Get(list);

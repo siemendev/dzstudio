@@ -539,7 +539,8 @@ class DZS_EffectsBase : Managed
 
 	protected void Kept(DZS_Instance inst, array<ref DZS_FxArea> out_)
 	{
-		array<ref DZS_Json> kch = DZS_KeptBlocks.Entries(inst, "changes", "effectArea");
+		DZS_Json kept = DZS_KeptBlocks.From(inst);
+		array<ref DZS_Json> kch = DZS_KeptBlocks.Entries(kept, "changes", "effectArea");
 		foreach (DZS_Json kc : kch)
 		{
 			DZS_Json key = kc.Get("key");
@@ -565,7 +566,7 @@ class DZS_EffectsBase : Managed
 					ba.m_R = DZS_KeptBlocks.Num(kc, "to").ToFloat();
 			}
 		}
-		array<ref DZS_Json> kbl = DZS_KeptBlocks.Entries(inst, "blocks", "effectArea");
+		array<ref DZS_Json> kbl = DZS_KeptBlocks.Entries(kept, "blocks", "effectArea");
 		foreach (DZS_Json kb : kbl)
 		{
 			DZS_Json d = kb.Get("data");

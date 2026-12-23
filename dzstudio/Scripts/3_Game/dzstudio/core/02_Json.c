@@ -356,9 +356,10 @@ class DZS_Json : Managed
 
 	static DZS_Json ParseText(string text, out string error)
 	{
-		array<string> one = new array<string>();
-		one.Insert(text);
-		return Parse(one, error);
+		// the reader copies its current chunk for every character it looks at: one long chunk made parsing quadratic
+		DZS_TextWriter w = new DZS_TextWriter(1000);
+		w.Append(text);
+		return Parse(w.Finish(), error);
 	}
 
 	protected static DZS_Json ParseValue(DZS_TextReader r, out string error, int depth)
