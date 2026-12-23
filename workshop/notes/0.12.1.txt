@@ -1,0 +1,1 @@
+- Moving, turning or scaling an object no longer freezes the game for several seconds when you let go in projects that carry player spawn positions, territories or effect areas from their files.
