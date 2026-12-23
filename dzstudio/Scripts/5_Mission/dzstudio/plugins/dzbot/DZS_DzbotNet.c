@@ -43,6 +43,7 @@ class DZS_DzbotReply : Managed
 	ref array<ref DZS_DzbotSection> m_Sections = new array<ref DZS_DzbotSection>();
 	int m_Bytes;
 	bool m_TimedOut;
+	float m_Secs;
 
 	bool Ok()
 	{
@@ -303,7 +304,11 @@ class DZS_DzbotCall : RestCallback
 
 	override void OnError(int errorCode)
 	{
-		if (m_C)
+		if (!m_C)
+			return;
+		if (errorCode == ERestResultState.EREST_ERROR_TIMEOUT)
+			m_C.Answer(this, "", 0, "timeout");
+		else
 			m_C.Answer(this, "", 0, "error " + errorCode);
 	}
 
@@ -332,12 +337,21 @@ class DZS_DzbotClient : Managed
 	bool m_SaveOpen;
 	bool m_Blocked;
 	int m_MaxOpenSeen;
+	protected RestApi m_Api;
 	protected RestContext m_Ctx;
+	// A project file of several MB takes seconds to upload before the server sees it and more to save; the game's
+	// options are shared by every RestContext, so they are set again before each call.
+	static const int READ_SECS = 60;
+	protected int m_ReadSecs = READ_SECS;
 
 	void DZS_DzbotClient(string base, DZS_DzbotListener l)
 	{
 		m_Base = base;
 		m_Listener = l;
+		// developer check of a timed-out save: -dzsDzbotReadSecs=3
+		string secs;
+		if (GetCLIParam("dzsDzbotReadSecs", secs) && secs.ToInt() > 0)
+			m_ReadSecs = secs.ToInt();
 	}
 
 	protected RestContext Ctx()
@@ -349,8 +363,7 @@ class DZS_DzbotClient : Managed
 			api = CreateRestApi();
 		if (!api)
 			return null;
-		api.SetOption(ERestOption.ERESTOPTION_READOPERATION, 10);
-		api.SetOption(ERestOption.ERESTOPTION_CONNECTION, 8);
+		m_Api = api;
 		m_Ctx = api.GetRestContext(m_Base);
 		return m_Ctx;
 	}
@@ -477,6 +490,9 @@ class DZS_DzbotClient : Managed
 				m_MaxOpenSeen = m_Open.Count();
 			c.m_Started = true;
 			c.m_T0 = GetGame().GetTickTime();
+			// ERESTOPTION_READOPERATION has no effect in DayZ 1.30 (a request still ended after 10 s)
+			m_Api.SetOption(ERestOption.ERESTOPT_TIMEOUT_READOPERATION, m_ReadSecs);
+			m_Api.SetOption(ERestOption.ERESTOPT_TIMEOUT_CONNECTION, 8);
 			if (c.m_Get)
 				ctx.GET(c, c.m_Path);
 			else
@@ -500,6 +516,7 @@ class DZS_DzbotClient : Managed
 		}
 		else
 			r = DZS_DzbotFrame.Parse(data);
+		r.m_Secs = secs;
 		string res = "ok";
 		if (!r.m_Framed)
 			res = "not framed (" + r.m_Fail + ")";

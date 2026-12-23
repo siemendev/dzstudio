@@ -196,6 +196,7 @@ class DZS_CollabNet : Managed
 	static const string MAGIC = "dzcollab 1";
 	string m_Base;
 	ref DZS_CollabListener m_L;
+	protected RestApi m_Api;
 	protected RestContext m_Ctx;
 	ref DZS_CollabCall m_PollCall;
 	ref DZS_CollabCall m_SendCall;
@@ -232,8 +233,7 @@ class DZS_CollabNet : Managed
 			api = CreateRestApi();
 		if (!api)
 			return null;
-		api.SetOption(ERestOption.ERESTOPTION_READOPERATION, 10);
-		api.SetOption(ERestOption.ERESTOPTION_CONNECTION, 8);
+		m_Api = api;
 		m_Ctx = api.GetRestContext(Trim(m_Base));
 		return m_Ctx;
 	}
@@ -374,6 +374,9 @@ class DZS_CollabNet : Managed
 			open++;
 		if (open > m_MaxOpen)
 			m_MaxOpen = open;
+		// the game's options are shared by every RestContext, and a hosted save of several MB needs the time
+		m_Api.SetOption(ERestOption.ERESTOPT_TIMEOUT_READOPERATION, 60);
+		m_Api.SetOption(ERestOption.ERESTOPT_TIMEOUT_CONNECTION, 8);
 		if (c.m_Get)
 			ctx.GET(c, c.m_Path);
 		else

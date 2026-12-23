@@ -321,6 +321,21 @@ class DZS_ProjTest : DZS_Plugin
 			pp0.LoadProject(a[1], a.Count() < 3 || a[2] != "sync");
 			return;
 		}
+		if (c == "provlist")
+		{
+			// provlist FOLDER — the provider of FOLDER (e.g. @dzbot-mod-1) fetches its project list
+			DZS_StoreProvider listProv = pp0.ProviderOf(a[1]);
+			if (listProv)
+				listProv.RefreshRows();
+			Log("provlist " + a[1] + " provider " + (listProv != null));
+			return;
+		}
+		if (c == "provopen")
+		{
+			// provopen FOLDER — opens a provider's project the way its browser tab does
+			pp0.RequestOpen(a[1]);
+			return;
+		}
 		if (c == "binwrite")
 		{
 			// binwrite — FileSerializer: int 0x04030201, bool true, int 0, then a byte through FPrint
@@ -1427,7 +1442,7 @@ class DZS_ProjTest : DZS_Plugin
 		RestApi api = GetRestApi();
 		if (!api)
 			api = CreateRestApi();
-		api.SetOption(ERestOption.ERESTOPTION_READOPERATION, 60);
+		api.SetOption(ERestOption.ERESTOPT_TIMEOUT_READOPERATION, 60);
 		RestContext ctx = api.GetRestContext("https://raw.githubusercontent.com/");
 		string req = "BohemiaInteractive/DayZ-Central-Economy/master/dayzOffline.chernarusplus/" + file;
 		DZS_RestProbeCall cb = new DZS_RestProbeCall();

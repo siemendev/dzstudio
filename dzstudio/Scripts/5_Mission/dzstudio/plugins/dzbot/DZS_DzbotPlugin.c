@@ -310,8 +310,12 @@ class DZS_DzbotPlugin : DZS_Plugin
 	static const string PREFIX = "@dzbot-";
 	static const float POLL_EVERY = 20;
 	static const float SAVE_ASK_EVERY = 3;
-	static const float SAVE_GIVE_UP = 60;
-	static const int HASH_MS = 4;
+	// a single try may wait DZS_DzbotClient.READ_SECS
+	static const float SAVE_GIVE_UP = 180;
+	// a failed try that took this long is not taken as "not reachable" but asked again
+	static const float SAVE_UNCLEAR_AFTER = 5;
+	// the user waits for a save, so it gets more of each frame than background work
+	static const int HASH_MS = 12;
 	protected static bool s_BadSumDone;
 	protected int m_WatchTick;
 	protected int m_WatchLeft = -1;
@@ -1855,7 +1859,13 @@ class DZS_DzbotPlugin : DZS_Plugin
 		string held = "";
 		DZS_DzbotFile pf = dp.m_ProjectFile;
 		if (pf)
-			held = "{\"key\":" + DZS_DzbotFrame.Q(pf.m_Key) + ",\"revision\":" + pf.m_Rev + "}";
+		{
+			// a revision already asked about counts as held, so dzbot does not send the whole file every poll again
+			int heldRev = pf.m_Rev;
+			if (m_AskedRev > heldRev)
+				heldRev = m_AskedRev;
+			held = "{\"key\":" + DZS_DzbotFrame.Q(pf.m_Key) + ",\"revision\":" + heldRev + "}";
+		}
 		string fields = "\"project\":" + DZS_DzbotFrame.Q(dp.m_Ref) + ",\"files\":[" + held + "],\"manifest\":" + dp.m_ManifestRev;
 		m_Polling = true;
 		AuthPost("poll", "poll", "/editor/project/revisions", fields);
@@ -2390,9 +2400,15 @@ class DZS_DzbotPlugin : DZS_Plugin
 		if (!sv)
 			return;
 		string err = r.Error();
-		if (r.m_TimedOut || (r.m_Framed && (err == "running" || r.Str("state") == "running")))
+		// a request that broke off after a while may have reached dzbot (DayZ ends a long one as EREST_ERROR_APPERROR):
+		// asked again with the same saveId, dzbot answers with the stored result instead of saving twice
+		bool unclear = !r.m_Framed && r.m_Secs >= SAVE_UNCLEAR_AFTER;
+		if (r.m_TimedOut || unclear || (r.m_Framed && (err == "running" || r.Str("state") == "running")))
 		{
-			DZS_Log.Info("dzbot: save " + sv.m_SaveId + " " + err + " — asking again in 3 s");
+			string why = err;
+			if (!r.m_Framed)
+				why = r.m_Fail;
+			DZS_Log.Info("dzbot: save " + sv.m_SaveId + " " + why + " — asking again in 3 s");
 			m_SaveRetryIn = SAVE_ASK_EVERY;
 			return;
 		}

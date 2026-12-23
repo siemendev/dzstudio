@@ -1,0 +1,3 @@
+- Saving a large dzbot project no longer fails with "dzbot not reachable" after ten seconds and then asks about a conflict copy. Saving a project of several MB over a normal home connection took longer than the game allowed: dzbot saved it, but the editor gave up waiting and kept the old state. The editor now waits up to a minute, and if a request still breaks off it asks dzbot again instead of giving up.
+- Saving a large project is about twice as fast: building the project file and the checksums for dzbot now take a bigger share of each frame.
+- While a "Changed in dzbot" question is open, the editor no longer downloads the whole project file from dzbot every 20 seconds.

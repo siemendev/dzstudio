@@ -245,8 +245,8 @@ class DZS_LootVanilla : Managed
 			api = CreateRestApi();
 		if (!api)
 			return false;
-		api.SetOption(ERestOption.ERESTOPTION_READOPERATION, 60);
-		api.SetOption(ERestOption.ERESTOPTION_CONNECTION, 15);
+		api.SetOption(ERestOption.ERESTOPT_TIMEOUT_READOPERATION, 60);
+		api.SetOption(ERestOption.ERESTOPT_TIMEOUT_CONNECTION, 15);
 		RestContext ctx = api.GetRestContext(HOST);
 		if (!ctx)
 			return false;

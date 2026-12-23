@@ -2530,7 +2530,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			return;
 		}
 		int t0 = TickCount(0);
-		bool done = StepPlan(b, SLICE_MS);
+		bool done = StepPlan(b, SAVE_SLICE_MS);
 		float ms = (TickCount(0) - t0) / 10000.0;
 		b.m_Frames++;
 		if (ms > b.m_Slowest)
@@ -2718,7 +2718,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			m_Outside = null;
 			return;
 		}
-		if (!m_Outside.Step(SLICE_MS))
+		if (!m_Outside.Step(SAVE_SLICE_MS))
 			return;
 		array<string> changed = m_Outside.m_Changed;
 		DZS_Log.Info("changed outside checked in " + m_Outside.m_Frames + " frames");
@@ -2834,7 +2834,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 	{
 		if (!m_Writing)
 			return;
-		if (!m_Writing.Step(SLICE_MS))
+		if (!m_Writing.Step(SAVE_SLICE_MS))
 			return;
 		DZS_LocalWrite w = m_Writing;
 		DZS_SavePlan plan = m_WritingPlan;
@@ -3975,6 +3975,8 @@ class DZS_ProjectsPlugin : DZS_Plugin
 
 	static const float SLICE_GAP = 120;
 	static const float SLICE_MS = 4;
+	// a save the user waits for (plan, check, writing the folder); backups in the background keep SLICE_MS
+	static const float SAVE_SLICE_MS = 12;
 	static const float OPEN_SLICE_MS = 20;
 	protected DZS_StateSlicer m_Slice;
 	protected DZS_Instance m_SliceInst;
