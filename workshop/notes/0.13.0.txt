@@ -1,3 +1,9 @@
 - Saving a large project is several times faster. A dzbot project with 7,800 objects went from about 25 seconds to about 10 from pressing Save to "saved", and a second save in the same session is quicker still.
 - The project file is about a third of its former size: every object now takes one line instead of about twenty. It opens, uploads and downloads faster, and stays readable — the levels above the objects are still indented.
 - Every object is checked once per save instead of twice, and what the editor read from the file is no longer parsed again at every save.
+
+0.12.2
+
+- Saving a large dzbot project no longer fails with "dzbot not reachable" after ten seconds and then asks about a conflict copy. Saving a project of several MB over a normal home connection took longer than the game allowed: dzbot saved it, but the editor gave up waiting and kept the old state. The editor now waits up to a minute, and if a request still breaks off it asks dzbot again instead of giving up.
+- Saving a large project is about twice as fast: building the project file and the checksums for dzbot now take a bigger share of each frame.
+- While a "Changed in dzbot" question is open, the editor no longer downloads the whole project file from dzbot every 20 seconds.
