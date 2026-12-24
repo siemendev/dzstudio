@@ -525,6 +525,9 @@ class DZS_LootPlugin : DZS_Plugin
 	override void OnShownInstanceChanged(DZS_Instance inst)
 	{
 		m_Editor.Stop("");
+		if (m_Sums)
+			DZS_Jobs.Cancel(m_Sums);
+		m_Sums = null;
 		DropFiles();
 		m_OffDe = "";
 		m_OffEn = "";
@@ -2072,7 +2075,6 @@ class DZS_LootPlugin : DZS_Plugin
 			DZS_SaveFileOut fo = new DZS_SaveFileOut();
 			fo.m_Rel = DZS_LootFiles.POS;
 			fo.m_Chunks = DZS_XmlWriter.Apply(posDoc, posPatches);
-			fo.m_ReadSum = m_Files.m_PosSum;
 			files.Insert(fo);
 			m_PosOut = fo.m_Chunks;
 			m_PosPatches = posPatches;
@@ -2082,7 +2084,6 @@ class DZS_LootPlugin : DZS_Plugin
 			DZS_SaveFileOut fp = new DZS_SaveFileOut();
 			fp.m_Rel = DZS_LootFiles.PROTO;
 			fp.m_Chunks = DZS_XmlWriter.Apply(m_Files.m_Proto, protoPatches);
-			fp.m_ReadSum = m_Files.m_ProtoSum;
 			files.Insert(fp);
 			m_ProtoOut = fp.m_Chunks;
 			m_ProtoPatches = protoPatches;
@@ -2358,6 +2359,47 @@ class DZS_LootPlugin : DZS_Plugin
 		Hint(issues, DZS_Issue.WARNING, where + ": " + kind + " „" + name + "“ steht nicht in cfglimitsdefinition.xml", where + ": " + kind + " \"" + name + "\" is not in cfglimitsdefinition.xml");
 	}
 
+	// The checksums of the files as saved, taken over the next frames (about a second of work for the vanilla files); the
+	// state names the files with them when they are there. The next save with loot changes starts over.
+	protected ref DZS_LootSums m_Sums;
+
+	protected void StartSums(DZS_Instance inst, bool withProto, bool withPos)
+	{
+		if (m_Sums)
+		{
+			withProto = withProto || m_Sums.m_DoProto;
+			withPos = withPos || m_Sums.m_DoPos;
+			DZS_Jobs.Cancel(m_Sums);
+		}
+		m_Sums = new DZS_LootSums(m_Files, inst, withProto, withPos);
+		m_Sums.m_OnDone.Insert(OnSums);
+		DZS_Jobs.Start(m_Sums);
+	}
+
+	void OnSums(DZS_Job j)
+	{
+		DZS_LootSums s = m_Sums;
+		if (j != s)
+			return;
+		m_Sums = null;
+		if (s.m_Cancelled || s.m_Files != m_Files)
+			return;
+		Remember(m_Files);
+		DZS_Instance inst = m_Kernel.GetShown();
+		if (!inst || inst != s.m_Inst || !IsOn())
+			return;
+		string now = DZS_LootFiles.PROTO + " " + m_Files.m_ProtoSha + ", " + DZS_LootFiles.POS + " " + m_Files.m_PosSha;
+		string have;
+		inst.GetField(DZS_PROJECT_ID, "lootFiles", have);
+		if (have == now)
+			return;
+		DZS_OpBuilder b = inst.BeginOperation("loot:edit", 1);
+		b.SetField(DZS_PROJECT_ID, "lootFiles", now);
+		DZS_Operation op = b.GetOperation();
+		inst.SubmitSystem(op, true);
+		DZS_Log.Info("loot: result of the save: " + now);
+	}
+
 	// After writing: the editor follows its parsed files with the patches it wrote (no second reading);
 	// the written types go into the state as the result of the save.
 	void Saved(DZS_Instance inst, string folder)
@@ -2369,31 +2411,22 @@ class DZS_LootPlugin : DZS_Plugin
 		{
 			m_Files.m_PosDoc.Follow(m_PosPatches, m_PosOut);
 			m_Files.FollowRows(m_PosPatches);
-			m_Files.m_PosSum = DZS_Files.Checksum(m_PosOut);
-			m_Files.m_PosSha = DZS_Sha256.Of(m_PosOut);
 			m_Files.m_PosChunks = m_PosOut;
-			m_Texts.Set(m_Files.m_PosSha, m_PosOut);
 		}
 		if (m_ProtoPatches)
 		{
 			m_Files.m_Proto.Follow(m_ProtoPatches, m_ProtoOut);
 			m_Files.Reindex();
-			m_Files.m_ProtoSum = DZS_Files.Checksum(m_ProtoOut);
-			m_Files.m_ProtoSha = DZS_Sha256.Of(m_ProtoOut);
 			m_Files.m_ProtoChunks = m_ProtoOut;
-			m_Texts.Set(m_Files.m_ProtoSha, m_ProtoOut);
 		}
-		string filesNow = DZS_LootFiles.PROTO + " " + m_Files.m_ProtoSha + ", " + DZS_LootFiles.POS + " " + m_Files.m_PosSha;
+		if (m_PosPatches || m_ProtoPatches)
+			StartSums(inst, m_ProtoPatches != null, m_PosPatches != null);
 		foreach (DZS_LootChange c : m_Changes)
 			DZS_Log.Info("loot: change " + c.m_File + " " + c.m_Kind + " " + c.m_Key + " " + c.m_Text);
 		DZS_Log.Info("loot: followed the written files in " + ((TickCount(0) - t0) / 10000) + " ms, " + m_Files.m_Index.Count() + " entries, " + m_Files.m_Rows.Count() + " rows");
 		if (inst)
 		{
 			DZS_OpBuilder b = inst.BeginOperation("loot:edit", 1);
-			string filesHave;
-			inst.GetField(DZS_PROJECT_ID, "lootFiles", filesHave);
-			if (IsOn() && filesHave != filesNow)
-				b.SetField(DZS_PROJECT_ID, "lootFiles", filesNow);
 			if (m_SaveNames)
 			{
 				string json = DZS_ProjectsPlugin.WrittenJson(m_SaveNames, m_SaveOrigs);
@@ -2409,7 +2442,6 @@ class DZS_LootPlugin : DZS_Plugin
 			{
 				DZS_Operation op = b.GetOperation();
 				inst.SubmitSystem(op, true);
-				DZS_Log.Info("loot: result of the save: " + filesNow);
 			}
 		}
 		m_PosPatches = null;

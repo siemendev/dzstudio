@@ -203,7 +203,8 @@ class DZS_LocalStore
 		DZS_ProjectInfo info = new DZS_ProjectInfo();
 		info.m_Folder = folder;
 		info.m_Name = folder;
-		DZS_PFData pf = DZS_ProjectFile.Read(DZS_Files.Read(File(folder)));
+		array<string> chunks = DZS_Files.Read(File(folder));
+		DZS_PFData pf = DZS_ProjectFile.ReadInfo(chunks);
 		info.m_Status = pf.m_Status;
 		if (pf.m_Status == "ok")
 		{

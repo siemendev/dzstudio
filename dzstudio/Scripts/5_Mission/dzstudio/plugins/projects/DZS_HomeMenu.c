@@ -752,11 +752,11 @@ class DZS_HomeMenu : DZS_HitListener
 			return;
 		}
 		int size = DZS_Maps.Size(s.m_Key);
-		array<ref DZS_ProjectInfo> all = DZS_LocalStore.List();
+		array<ref DZS_ProjectInfo> all = DZS_LocalStore.List(true);
 		int count = 0;
 		foreach (DZS_ProjectInfo pi : all)
 		{
-			if (pi.m_MapKey == s.m_Key)
+			if (pi.m_MapKey == s.m_Key && pi.m_Folder.IndexOf("@") != 0)
 				count++;
 		}
 		m_F1L = DZS_W.Text(m_Plate, DZS_Font.LABEL, 10, DZS_Color.Get("textQuiet"));
@@ -768,7 +768,7 @@ class DZS_HomeMenu : DZS_HitListener
 		m_F2L.SetText(DZS_Texts.Upper(DZS_Texts.Pick("Projekte", "Projects")));
 		m_F2V = DZS_W.Text(m_Plate, DZS_Font.READ, 14, DZS_Color.Get("text"));
 		m_F2V.SetText(count.ToString());
-		array<ref DZS_ProjectInfo> rec = m_P.Recent(s.m_Key, 5);
+		array<ref DZS_ProjectInfo> rec = m_P.Recent(s.m_Key, 5, true, all);
 		foreach (DZS_ProjectInfo p : rec)
 		{
 			string saved = DZS_ProjectsPlugin.ShowStamp(m_P.RecentStamp(p.m_Folder, "saved"));

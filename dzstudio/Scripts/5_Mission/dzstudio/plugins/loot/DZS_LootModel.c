@@ -27,8 +27,6 @@ class DZS_LootFiles : Managed
 
 	ref DZS_XmlDoc m_Proto;
 	ref DZS_XmlDoc m_PosDoc;
-	string m_ProtoSum;
-	string m_PosSum;
 	// SHA-256 of the same bytes: the names of the texts in the state and in a session
 	string m_ProtoSha;
 	string m_PosSha;
@@ -138,7 +136,6 @@ class DZS_LootFiles : Managed
 		int t0 = TickCount(0);
 		if ((s_Skip & 1) == 0)
 		{
-			m_ProtoSum = DZS_Files.Checksum(pc);
 			if (sha)
 			{
 				m_ProtoSha = DZS_Sha256.Of(pc);
@@ -164,8 +161,6 @@ class DZS_LootFiles : Managed
 		}
 		if (qc)
 		{
-			if ((s_Skip & 1) == 0)
-				m_PosSum = DZS_Files.Checksum(qc);
 			int t1 = TickCount(0);
 			m_PosDoc = DZS_Xml.Parse(qc);
 			DZS_Log.Info("loot: " + POS + " parsed in " + ((TickCount(0) - t1) / 10000) + " ms, error '" + m_PosDoc.m_Error + "'");
@@ -206,7 +201,6 @@ class DZS_LootFiles : Managed
 	protected bool m_SSha;
 	protected string m_SLimits;
 	protected int m_SAt;
-	protected ref DZS_FileSum m_SSum;
 	protected ref DZS_Sha256 m_SHash;
 	protected ref DZS_XmlSteps m_SParse;
 
@@ -276,14 +270,12 @@ class DZS_LootFiles : Managed
 		m_PosChunks = qc;
 	}
 
-	// How far the reading is, 0 … 1 (checksums, then the documents).
+	// How far the reading is, 0 … 1 (SHA-256, then the documents).
 	float StepShare()
 	{
 		if (m_SStep >= 99)
 			return 1;
 		float s = m_SStep;
-		if (m_SStep == 10)
-			s = 4.5;
 		float inStep = 0;
 		if (m_SParse)
 			inStep = m_SParse.Progress();
@@ -291,7 +283,7 @@ class DZS_LootFiles : Managed
 	}
 
 	// One slice of the reading; true when the files are read (m_Error as Read would set it). The steps of LoadChunks:
-	// checksums, SHA-256, mapgroupproto.xml, mapgrouppos.xml, the entries and rows, the name lists.
+	// SHA-256, mapgroupproto.xml, mapgrouppos.xml, the entries and rows, the name lists.
 	bool StepLoad(float ms)
 	{
 		int c0 = TickCount(0);
@@ -333,20 +325,9 @@ class DZS_LootFiles : Managed
 			int left = Math.Max(1, ms - (TickCount(0) - t0) / 10000.0);
 			if (m_SStep == 0)
 			{
-				if ((s_Skip & 1) != 0)
-				{
-					m_SStep = 3;
-					continue;
-				}
-				if (!m_SSum)
-					m_SSum = new DZS_FileSum();
-				if (!m_SSum.Feed(m_ProtoChunks, left))
-					return false;
-				m_ProtoSum = m_SSum.Result();
-				m_SSum = null;
-				m_SStep = 1;
-				if (!m_SSha)
-					m_SStep = 3;
+				m_SStep = 3;
+				if (m_SSha && (s_Skip & 1) == 0)
+					m_SStep = 1;
 			}
 			else if (m_SStep == 1 || m_SStep == 2)
 			{
@@ -403,21 +384,9 @@ class DZS_LootFiles : Managed
 					m_SStep = 99;
 					continue;
 				}
-				m_SStep = 10;
+				m_SStep = 5;
 				if (!m_PosChunks)
 					m_SStep = 7;
-				else if ((s_Skip & 1) != 0)
-					m_SStep = 5;
-			}
-			else if (m_SStep == 10)
-			{
-				if (!m_SSum)
-					m_SSum = new DZS_FileSum();
-				if (!m_SSum.Feed(m_PosChunks, left))
-					return false;
-				m_PosSum = m_SSum.Result();
-				m_SSum = null;
-				m_SStep = 5;
 			}
 			else if (m_SStep == 6)
 			{
@@ -983,5 +952,57 @@ class DZS_LootPrefetch : DZS_Job
 		}
 		m_Share = 1;
 		return true;
+	}
+}
+
+// The SHA-256 of loot files the editor changed in memory (DZS_LootPlugin.Saved).
+class DZS_LootSums : DZS_Job
+{
+	ref DZS_LootFiles m_Files;
+	DZS_Instance m_Inst;
+	// the files still to do
+	bool m_DoProto;
+	bool m_DoPos;
+	protected ref DZS_Sha256 m_Hash;
+
+	void DZS_LootSums(DZS_LootFiles files, DZS_Instance inst, bool withProto, bool withPos)
+	{
+		m_De = "Loot-Dateien werden geprüft";
+		m_En = "Checksums of the loot files";
+		m_Quiet = true;
+		m_Background = true;
+		m_Files = files;
+		m_Inst = inst;
+		m_DoProto = withProto;
+		m_DoPos = withPos;
+	}
+
+	override bool Step(float ms)
+	{
+		if (!m_Hash)
+			m_Hash = new DZS_Sha256();
+		if (m_DoProto)
+			StepProto(ms);
+		else if (m_DoPos)
+			StepPos(ms);
+		return !m_DoProto && !m_DoPos;
+	}
+
+	protected void StepProto(int ms)
+	{
+		if (!m_Hash.Feed(m_Files.m_ProtoChunks, ms))
+			return;
+		m_Files.m_ProtoSha = m_Hash.Finish();
+		m_Hash = null;
+		m_DoProto = false;
+	}
+
+	protected void StepPos(int ms)
+	{
+		if (!m_Hash.Feed(m_Files.m_PosChunks, ms))
+			return;
+		m_Files.m_PosSha = m_Hash.Finish();
+		m_Hash = null;
+		m_DoPos = false;
 	}
 }

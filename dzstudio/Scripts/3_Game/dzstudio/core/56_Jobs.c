@@ -14,6 +14,8 @@ class DZS_Job : Managed
 	bool m_Cancelable;
 	// no plate: the work is short or its owner shows its own progress
 	bool m_Quiet;
+	// nobody waits for it: its length is no wait worth reporting
+	bool m_Background;
 	// milliseconds per frame, 0 for DZS_Jobs.SLICE_MS: more for work the user waits for, at the cost of frame rate
 	float m_SliceMs;
 	bool m_Done;
@@ -325,7 +327,7 @@ class DZS_Jobs
 			line += " ms of work, slowest " + DZS_Num.Fixed(j.m_Slowest, 1) + " ms, " + DZS_Num.Fixed(j.m_Age, 1) + " s waited";
 			DZS_Log.Info(line);
 		}
-		if (!cancelled && j.m_Id != "")
+		if (!cancelled && j.m_Id != "" && !j.m_Background)
 			DZS_Telemetry.Wait(j.m_En, j.m_Age, j.m_Ms, j.m_Frames);
 		keep.m_OnDone.Invoke(keep);
 	}
@@ -397,6 +399,24 @@ class DZS_ProgressBar : Managed
 				m_Blocks[i].SetColor(DZS_Color.Get("blockEmpty"));
 		}
 		m_Num.SetText(pct.ToString() + " %");
+	}
+
+	// Four lit blocks wandering through the bar, without a number: work that cannot say how far it is.
+	void Run(float seconds)
+	{
+		int at = Math.Floor(seconds * 12);
+		at = at % 24;
+		if (m_Pct == -2 - at)
+			return;
+		m_Pct = -2 - at;
+		for (int i = 0; i < m_Blocks.Count(); i++)
+		{
+			if (i <= at && i > at - 4)
+				m_Blocks[i].SetColor(DZS_Color.Get("accent"));
+			else
+				m_Blocks[i].SetColor(DZS_Color.Get("blockEmpty"));
+		}
+		m_Num.SetText("");
 	}
 
 	void Show(bool on)

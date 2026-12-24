@@ -621,6 +621,10 @@ class DZS_WorldLines
 				while ((hi - lo) * len > exact)
 				{
 					float mid = (lo + hi) * 0.5;
+					// an edge passing close to the camera is millions of pixels long: lo and hi are then neighbouring floats
+					// long before the stretch is short enough
+					if (mid <= lo || mid >= hi)
+						break;
 					float tm = ParamAt(a, b, t0, t1, mid);
 					vector pm = a + (b - a) * tm;
 					if (Free(pm) == vPrev)

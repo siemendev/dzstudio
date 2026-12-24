@@ -629,6 +629,8 @@ class DZS_ProgressDialog : DZS_Dialog
 	protected TextWidget m_Line;
 	protected ref DZS_ProgressBar m_Bar;
 	protected bool m_CanCancel;
+	protected bool m_Running;
+	protected float m_RunAt;
 
 	void DZS_ProgressDialog(string kicker, string title, string verb, bool cancel = false)
 	{
@@ -648,7 +650,14 @@ class DZS_ProgressDialog : DZS_Dialog
 
 	void SetShare(float share)
 	{
+		m_Running = false;
 		m_Share = Math.Clamp(share, 0, 1);
+	}
+
+	// How far it is cannot be told (waiting for a server): the bar runs until a share is set.
+	void SetRunning()
+	{
+		m_Running = true;
 	}
 
 	// Whether the cancel knob works now (false from the point where the work cannot be taken back).
@@ -690,12 +699,16 @@ class DZS_ProgressDialog : DZS_Dialog
 	override void UpdateContent(float dt)
 	{
 		m_CloseX.m_Hit.m_W.Show(false);
+		m_RunAt += dt;
 		Refresh();
 	}
 
 	protected void Refresh()
 	{
 		m_Line.SetText(m_Verb + " …");
-		m_Bar.SetShare(m_Share);
+		if (m_Running)
+			m_Bar.Run(m_RunAt);
+		else
+			m_Bar.SetShare(m_Share);
 	}
 }

@@ -90,6 +90,11 @@ class DZS_OpenJob : Managed
 	ref DZS_LootPrefetch m_LootRead;
 	// the opening waits for m_LootRead (the project has loot of its own)
 	bool m_LootWait;
+
+	bool WaitsForLoot()
+	{
+		return m_LootWait && !m_LootRead.m_Done;
+	}
 	// the index for the file's entity extensions, built while the scene shows the objects (started in the frame after
 	// the load while m_IndexDue)
 	ref DZS_ProjectBuild m_Index;
@@ -405,6 +410,8 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			OfferBackups();
 			return;
 		}
+		if (kind != "open")
+			DZS_Handover.TakeFetched("");
 		if (kind == "open")
 		{
 			string ofolder = DZS_Handover.s_Folder;
@@ -413,7 +420,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			if (hp)
 			{
 				m_Fetched = "";
-				hp.Fetch(ofolder);
+				hp.FetchAgain(ofolder);
 			}
 			else
 				LoadProject(ofolder, true);
@@ -561,9 +568,11 @@ class DZS_ProjectsPlugin : DZS_Plugin
 
 	// ---- recently opened (user setting: provider, place, time) ----
 
-	array<ref DZS_ProjectInfo> Recent(string mapKey, int max, bool withProviders = true)
+	// all: a list the caller has already (DZS_LocalStore.List with the same withProviders), else it is read here
+	array<ref DZS_ProjectInfo> Recent(string mapKey, int max, bool withProviders = true, array<ref DZS_ProjectInfo> all = null)
 	{
-		array<ref DZS_ProjectInfo> all = DZS_LocalStore.List(withProviders);
+		if (!all)
+			all = DZS_LocalStore.List(withProviders);
 		DZS_Json rec = m_Kernel.GetSettings().Get("projects.recent");
 		array<ref DZS_ProjectInfo> r = new array<ref DZS_ProjectInfo>();
 		DZS_Json keep = DZS_Json.Arr();
@@ -1390,7 +1399,9 @@ class DZS_ProjectsPlugin : DZS_Plugin
 	{
 		if (!ok)
 		{
-			Message("projects.open", "danger", de, en, 6.0);
+			// no reason: the user cancelled it
+			if (de != "")
+				Message("projects.open", "danger", de, en, 6.0);
 			if (IsHome() || !Shown())
 				ShowHome(true);
 			return;
@@ -1635,6 +1646,23 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		ShowHome(true);
 	}
 
+	// Whether the project keeps loot of its own, so that its loot files must be read before it is shown. In steps: as one
+	// condition with an addition in it the engine answered false for a project with a loot row.
+	protected static bool HasOwnLoot(DZS_PFData pf, DZS_OpenProject op)
+	{
+		if (pf.m_LootEnabled)
+			return true;
+		if (pf.m_ProjectId != "")
+			return true;
+		if (pf.m_WrittenTypes.Count() > 0)
+			return true;
+		if (!op.m_Origin)
+			return false;
+		if (op.m_Origin.m_OwnTypes.Count() > 0)
+			return true;
+		return op.m_Origin.m_OwnRows.Count() > 0;
+	}
+
 	// Reads the group files of 'src' (the project folder, or the working folder of a version 2 project) and its
 	// manifest 'pchunks' into the load.
 	protected void OpenRead(DZS_OpenJob j, array<string> pchunks, string src, bool v2)
@@ -1763,7 +1791,10 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		if (j.m_Skip == 0 && DZS_LootFiles.Present(src))
 		{
 			j.m_LootRead = DZS_LootPlugin.StartPrefetch(src, op.m_MapKey);
-			j.m_LootWait = pf.m_LootEnabled || pf.m_WrittenTypes.Count() > 0 || pf.m_ProjectId != "" || (op.m_Origin && op.m_Origin.m_OwnTypes.Count() + op.m_Origin.m_OwnRows.Count() > 0);
+			j.m_LootWait = HasOwnLoot(pf, op);
+			// the user waits for it and nothing else moves behind the dialog
+			if (j.m_LootWait)
+				j.m_LootRead.m_SliceMs = 24;
 			j.m_LootRead.m_Quiet = j.m_LootWait;
 		}
 		if (j.m_Progress)
@@ -1834,6 +1865,9 @@ class DZS_ProjectsPlugin : DZS_Plugin
 
 	bool IsOpening() { return m_Opening != null; }
 
+	// One frame of an opening. Each step is a function of its own and none mixes texts with flags in its branches: the
+	// one long function this was crashed the game at its last return, about once in nine openings (the engine releases
+	// a function's temporary values there and took a flag's slot for a text; mod-tools/README.md, "Openings that crash").
 	protected void StepOpening()
 	{
 		DZS_OpenJob j = m_Opening;
@@ -1841,133 +1875,165 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			return;
 		int t0 = TickCount(0);
 		if (j.m_PSum)
-		{
-			int sumMs = OPEN_SLICE_MS;
-			if (j.m_PSum.Feed(j.m_PChunks, sumMs))
-			{
-				j.m_Op.Remember(DZS_ProjectFile.NAME, j.m_PSum.Result());
-				j.m_PSum = null;
-				j.m_PChunks = null;
-			}
-		}
+			StepOpenSum(j);
 		else if (j.m_Phase == DZS_OpenJob.WORK)
-		{
-			// the working folder's result is taken in a frame of its own
-			if (j.m_WorkBuilt)
-				AfterWork(j);
-			else
-			{
-				j.m_WorkBuilt = j.m_Work.Step(OPEN_SLICE_MS);
-				j.m_Progress.SetShare(j.m_From * j.m_Work.m_Share);
-			}
-		}
-		else if (j.m_Restore && j.m_Phase == DZS_OpenJob.GROUPS)
-		{
-			string rerr;
-			if (!StepRestoreBuild(j, OPEN_SLICE_MS, rerr))
-			{
-				RestoreFailed(j, rerr);
-				return;
-			}
-		}
+			StepOpenWork(j);
 		else if (j.m_Phase == DZS_OpenJob.GROUPS)
-		{
-			bool grouped = StepOpenGroups(j, OPEN_SLICE_MS);
-			float gs = j.Share();
-			if (grouped)
-				gs = 1;
-			bool lootRead = !j.m_LootRead || j.m_LootRead.m_Done || !j.m_LootWait;
-			if (grouped && lootRead)
-			{
-				j.m_Phase = DZS_OpenJob.LOAD;
-				j.m_Progress.SetShare(j.Scaled(0.9));
-				j.m_Progress.AllowCancel(false);
-			}
-			else if (j.m_LootRead && j.m_LootWait)
-				j.m_Progress.SetShare(j.Scaled(0.9 * (0.4 * gs + 0.6 * j.m_LootRead.m_Share)));
-			else
-				j.m_Progress.SetShare(j.Scaled(0.9 * gs));
-		}
+			StepOpenRead(j);
 		else if (j.m_Phase == DZS_OpenJob.LOAD)
-		{
-			// the last slice of the load and the finish of the opening go into frames of their own
-			bool loadedBefore = j.m_Loaded;
-			string lerr;
-			if (!StepLoad(j, OPEN_SLICE_MS, lerr))
-			{
-				if (j.m_Restore)
-				{
-					RestoreFailed(j, lerr);
-					return;
-				}
-				DZS_Log.Error("open: " + lerr);
-				Message("projects.open", "danger", "Öffnen fehlgeschlagen: " + lerr, "Opening failed: " + lerr);
-				ShowHome(true);
-				m_Opening = null;
-				j.m_Progress.Close();
-				return;
-			}
-			if (!j.m_Loaded || !loadedBefore)
-			{
-				j.m_Progress.SetShare(j.Scaled(0.9 + 0.05 * j.LoadShare()));
-				return;
-			}
-			if (j.m_Restore)
-				FinishRestore(j);
-			else if (!FinishOpen(j))
-			{
-				m_Opening = null;
-				j.m_Progress.Close();
-				return;
-			}
-			j.m_Phase = DZS_OpenJob.SHOW;
-			DZS_SceneApi scene = DZS_SceneApi.Get();
-			if (scene)
-				j.m_ShowTotal = scene.PendingObjects();
-		}
+			StepOpenLoad(j);
 		else if (j.m_IndexDue)
-		{
-			// the index starts in a frame of its own, not in the one that showed the project
-			j.m_IndexDue = false;
-			if (j.m_Inst && j.m_Inst == Shown())
-			{
-				j.m_Index = DZS_ProjectV2.Start(m_Kernel, j.m_Inst, "", "");
-				j.m_Index.m_Quiet = true;
-			}
-		}
-		else
-		{
-			DZS_SceneApi sc = DZS_SceneApi.Get();
-			int left = 0;
-			if (sc)
-				left = sc.PendingObjects();
-			if (j.m_Index && j.m_Index.m_Done)
-			{
-				j.m_Index = null;
-				if (j.m_Inst && j.m_Inst == Shown())
-					DZS_ProjectExtensions.Opened(j.m_Inst);
-			}
-			if (left > 0 && j.m_ShowTotal > 0)
-			{
-				float shownShare = 1.0 - left / (j.m_ShowTotal * 1.0);
-				j.m_Progress.SetShare(j.Scaled(0.95 + 0.05 * shownShare));
-			}
-			else if (j.m_Index)
-				j.m_Progress.SetShare(j.Scaled(0.95 + 0.05 * j.m_Index.m_Share));
-			else
-			{
-				m_Opening = null;
-				j.m_Progress.Close();
-				DZS_Log.Info("open sliced: " + j.m_Frames + " frames over " + DZS_Num.Fixed(m_Now - j.m_Started, 2) + " s, slowest frame " + DZS_Num.Fixed(j.m_Slowest, 1) + " ms");
-				if (!j.m_Restore && !j.m_BackupHead)
-					ShowOpenIssues(j);
-				return;
-			}
-		}
+			StepOpenIndex(j);
+		else if (OpenShown(j))
+			FinishOpening(j);
+		if (m_Opening != j)
+			return;
 		float ms = (TickCount(0) - t0) / 10000.0;
 		j.m_Frames++;
 		if (ms > j.m_Slowest)
 			j.m_Slowest = ms;
+	}
+
+	protected void StepOpenSum(DZS_OpenJob j)
+	{
+		if (!j.m_PSum.Feed(j.m_PChunks, OPEN_SLICE_MS))
+			return;
+		string sum = j.m_PSum.Result();
+		j.m_Op.Remember(DZS_ProjectFile.NAME, sum);
+		j.m_PSum = null;
+		j.m_PChunks = null;
+	}
+
+	// The working folder; its result is taken in a frame of its own.
+	protected void StepOpenWork(DZS_OpenJob j)
+	{
+		if (j.m_WorkBuilt)
+		{
+			AfterWork(j);
+			return;
+		}
+		j.m_WorkBuilt = j.m_Work.Step(OPEN_SLICE_MS);
+		j.m_Progress.SetShare(j.m_From * j.m_Work.m_Share);
+	}
+
+	protected void StepOpenRead(DZS_OpenJob j)
+	{
+		if (j.m_Restore)
+		{
+			StepOpenRestore(j);
+			return;
+		}
+		bool grouped = StepOpenGroups(j, OPEN_SLICE_MS);
+		float gs = 1;
+		if (!grouped)
+			gs = j.Share();
+		if (grouped && !j.WaitsForLoot())
+		{
+			j.m_Phase = DZS_OpenJob.LOAD;
+			j.m_Progress.SetShare(j.Scaled(0.9));
+			j.m_Progress.AllowCancel(false);
+			return;
+		}
+		if (j.m_LootWait)
+			gs = 0.4 * gs + 0.6 * j.m_LootRead.m_Share;
+		j.m_Progress.SetShare(j.Scaled(0.9 * gs));
+	}
+
+	protected void StepOpenRestore(DZS_OpenJob j)
+	{
+		string err;
+		if (!StepRestoreBuild(j, OPEN_SLICE_MS, err))
+			RestoreFailed(j, err);
+	}
+
+	// The last slice of the load and the finish of the opening go into frames of their own.
+	protected void StepOpenLoad(DZS_OpenJob j)
+	{
+		if (!j.m_Loaded)
+		{
+			string err;
+			if (!StepLoad(j, OPEN_SLICE_MS, err))
+				OpenFailed(j, err);
+			else
+				j.m_Progress.SetShare(j.Scaled(0.9 + 0.05 * j.LoadShare()));
+			return;
+		}
+		if (j.m_Restore)
+			FinishRestore(j);
+		else if (!FinishOpen(j))
+		{
+			EndOpening(j);
+			return;
+		}
+		j.m_Phase = DZS_OpenJob.SHOW;
+		DZS_SceneApi scene = DZS_SceneApi.Get();
+		if (scene)
+			j.m_ShowTotal = scene.PendingObjects();
+	}
+
+	protected void OpenFailed(DZS_OpenJob j, string err)
+	{
+		if (j.m_Restore)
+		{
+			RestoreFailed(j, err);
+			return;
+		}
+		DZS_Log.Error("open: " + err);
+		Message("projects.open", "danger", "Öffnen fehlgeschlagen: " + err, "Opening failed: " + err);
+		ShowHome(true);
+		EndOpening(j);
+	}
+
+	// The index starts in a frame of its own, not in the one that showed the project.
+	protected void StepOpenIndex(DZS_OpenJob j)
+	{
+		j.m_IndexDue = false;
+		if (!j.m_Inst || j.m_Inst != Shown())
+			return;
+		j.m_Index = DZS_ProjectV2.Start(m_Kernel, j.m_Inst, "", "");
+		j.m_Index.m_Quiet = true;
+	}
+
+	// Whether the scene shows every object and the index is there; moves the progress on while not.
+	protected bool OpenShown(DZS_OpenJob j)
+	{
+		if (j.m_Index && j.m_Index.m_Done)
+		{
+			j.m_Index = null;
+			if (j.m_Inst && j.m_Inst == Shown())
+				DZS_ProjectExtensions.Opened(j.m_Inst);
+		}
+		DZS_SceneApi sc = DZS_SceneApi.Get();
+		int left = 0;
+		if (sc)
+			left = sc.PendingObjects();
+		if (left > 0 && j.m_ShowTotal > 0)
+		{
+			float shownShare = 1.0 - left / (j.m_ShowTotal * 1.0);
+			j.m_Progress.SetShare(j.Scaled(0.95 + 0.05 * shownShare));
+			return false;
+		}
+		if (j.m_Index)
+		{
+			j.m_Progress.SetShare(j.Scaled(0.95 + 0.05 * j.m_Index.m_Share));
+			return false;
+		}
+		return true;
+	}
+
+	protected void FinishOpening(DZS_OpenJob j)
+	{
+		EndOpening(j);
+		LogOpening(j);
+		if (!j.m_Restore && !j.m_BackupHead)
+			ShowOpenIssues(j);
+	}
+
+	protected void LogOpening(DZS_OpenJob j)
+	{
+		string secs = DZS_Num.Fixed(m_Now - j.m_Started, 2);
+		string slowest = DZS_Num.Fixed(j.m_Slowest, 1);
+		DZS_Log.Info("open sliced: " + j.m_Frames + " frames over " + secs + " s, slowest frame " + slowest + " ms");
 	}
 
 	// Groups and objects into the load builder; true when all are in.

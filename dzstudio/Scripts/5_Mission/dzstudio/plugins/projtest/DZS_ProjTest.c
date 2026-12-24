@@ -259,6 +259,12 @@ class DZS_ProjTest : DZS_Plugin
 		Log("busy off");
 	}
 
+	protected static string InfoLine(DZS_PFData d)
+	{
+		string groups = d.m_Groups.Count().ToString();
+		return d.m_Status + " '" + d.m_Name + "' map " + d.m_MapKey + " groups " + groups + " base " + d.m_Base;
+	}
+
 	protected void VanillaDone(DZS_LootVanilla v)
 	{
 		Log("vanillamission " + v.m_Map + " ok " + v.m_Ok + " " + v.m_Why + ", complete " + DZS_LootVanilla.HaveMission(v.m_Map) + " in " + DZS_LootVanilla.MissionDir(v.m_Map));
@@ -418,6 +424,20 @@ class DZS_ProjTest : DZS_Plugin
 			if (rwOut)
 				DZS_Files.Write(a[2], rwOut);
 			Log("rewrite " + a[1] + " in " + rwMs + " ms, written " + (rwOut != null));
+			return;
+		}
+		if (c == "info")
+		{
+			// info FILE — what the project list shows of FILE, read from its ends and read whole, with the times
+			array<string> ifChunks = DZS_Files.Read(a[1]);
+			int ifT0 = TickCount(0);
+			DZS_PFEnds ifEnds = DZS_ProjectFile.Ends(ifChunks);
+			DZS_PFData ifQuick = DZS_ProjectFile.ReadInfo(ifChunks);
+			int ifT1 = TickCount(0);
+			DZS_PFData ifWhole = DZS_ProjectFile.Read(ifChunks);
+			int ifT2 = TickCount(0);
+			Log("info " + a[1] + " by its ends " + (ifEnds != null) + " in " + ((ifT1 - ifT0) / 10000) + " ms: " + InfoLine(ifQuick));
+			Log("info " + a[1] + " whole in " + ((ifT2 - ifT1) / 10000) + " ms: " + InfoLine(ifWhole));
 			return;
 		}
 		if (c == "provopen")

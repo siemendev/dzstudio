@@ -81,6 +81,45 @@ class DZS_DzbotReply : Managed
 		return m_Fail;
 	}
 
+	// The answer as plain texts, to be kept over a world change (the script modules with this class are loaded again):
+	// the sections' head lines, then each section's pieces.
+	array<ref array<string>> ToTexts()
+	{
+		array<ref array<string>> r = new array<ref array<string>>();
+		array<string> heads = new array<string>();
+		r.Insert(heads);
+		foreach (DZS_DzbotSection s : m_Sections)
+		{
+			string head = s.m_Kind + " " + s.m_Key + " " + s.m_Rev + " " + s.m_Len;
+			heads.Insert(head);
+			r.Insert(s.m_Chunks);
+		}
+		return r;
+	}
+
+	static DZS_DzbotReply FromTexts(array<ref array<string>> texts)
+	{
+		DZS_DzbotReply r = new DZS_DzbotReply();
+		array<string> heads = texts[0];
+		for (int i = 0; i < heads.Count(); i++)
+		{
+			array<string> f = new array<string>();
+			string head = heads[i];
+			head.Split(" ", f);
+			DZS_DzbotSection sec = DZS_DzbotSection.FromChunks(f[0], f[1], f[2], texts[i + 1]);
+			sec.m_Len = f[3].ToInt();
+			if (sec.m_Chunks.Count() == 1)
+				sec.m_Body = sec.m_Chunks[0];
+			r.m_Sections.Insert(sec);
+			if (f[0] != "json" || r.m_Json)
+				continue;
+			DZS_SrcDoc doc = DZS_SrcJson.Parse(sec.m_Chunks);
+			r.m_Json = doc.m_Root;
+		}
+		r.m_Framed = true;
+		return r;
+	}
+
 	DZS_DzbotSection Find(string kind, string key)
 	{
 		foreach (DZS_DzbotSection s : m_Sections)
@@ -161,21 +200,97 @@ class DZS_DzbotFrame
 
 	static DZS_DzbotReply Parse(string data)
 	{
-		DZS_DzbotReply r = new DZS_DzbotReply();
-		int total = data.Length();
-		r.m_Bytes = total;
-		int nl = data.IndexOf("\n");
+		DZS_DzbotCut c = new DZS_DzbotCut(data);
+		while (!c.Step(DZS_Job.ALL_AT_ONCE))
+		{
+		}
+		return c.m_R;
+	}
+
+	static string Q(string s)
+	{
+		return DZS_TextForm.Str(s);
+	}
+}
+
+// An answer cut into its sections, over several frames for a large one: every Substring on a text of several MB costs
+// more than a millisecond, so the text is cut in pieces of BIG bytes and those into the sections' pieces.
+class DZS_DzbotCut : Managed
+{
+	static const int BIG = 8000;
+
+	ref DZS_DzbotReply m_R = new DZS_DzbotReply();
+	protected string m_Data;
+	protected int m_Total;
+	protected int m_Pos;
+	protected bool m_Started;
+	protected bool m_Done;
+	protected ref DZS_DzbotSection m_Sec;
+	protected int m_At;
+	protected int m_End;
+
+	void DZS_DzbotCut(string data)
+	{
+		m_Data = data;
+		m_Total = data.Length();
+		m_R.m_Bytes = m_Total;
+	}
+
+	float Share()
+	{
+		return m_At / Math.Max(1, m_Total * 1.0);
+	}
+
+	// Cuts for about 'ms' milliseconds; true when m_R is complete (or says why it is not).
+	bool Step(float ms)
+	{
+		int t0 = TickCount(0);
+		if (!m_Started)
+		{
+			m_Started = true;
+			if (!FirstLine())
+				End();
+		}
+		while (!m_Done)
+		{
+			if (!m_Sec)
+				NextSection();
+			else if (m_At < m_End)
+				CutPiece();
+			else
+				CloseSection();
+			if (!m_Done && DZS_Job.Over(t0, ms))
+				return false;
+		}
+		return true;
+	}
+
+	protected void End()
+	{
+		m_Done = true;
+		m_Data = "";
+	}
+
+	protected void Fail(string why)
+	{
+		m_R.m_Fail = why;
+		End();
+	}
+
+	protected bool FirstLine()
+	{
+		int nl = m_Data.IndexOf("\n");
 		if (nl < 0)
 		{
-			r.m_Fail = "no status line";
-			return r;
+			m_R.m_Fail = "no status line";
+			return false;
 		}
-		string first = data.Substring(0, nl);
-		string magic = MAGIC + " ";
+		string first = m_Data.Substring(0, nl);
+		string magic = DZS_DzbotFrame.MAGIC + " ";
 		if (first.IndexOf(magic) != 0)
 		{
-			r.m_Fail = "no status line";
-			return r;
+			m_R.m_Fail = "no status line";
+			return false;
 		}
 		// same major version only (answers to section 11): "dzstudio 1" and "dzstudio 1.4" pass, "dzstudio 2" not
 		string ver = first.Substring(magic.Length(), first.Length() - magic.Length());
@@ -184,101 +299,122 @@ class DZS_DzbotFrame
 		int dot = ver.IndexOf(".");
 		if (dot >= 0)
 			major = ver.Substring(0, dot);
-		if (major == "" || major.ToInt() != Expected() || major.ToInt().ToString() != major)
+		if (major == "" || major.ToInt() != DZS_DzbotFrame.Expected() || major.ToInt().ToString() != major)
 		{
-			r.m_Fail = "version";
-			r.m_Version = ver;
-			return r;
+			m_R.m_Fail = "version";
+			m_R.m_Version = ver;
+			return false;
 		}
-		int pos = nl + 1;
-		while (true)
-		{
-			if (pos >= total)
-			{
-				r.m_Fail = "frame incomplete";
-				return r;
-			}
-			int hl = data.IndexOfFrom(pos, "\n");
-			if (hl < 0)
-			{
-				r.m_Fail = "frame incomplete";
-				return r;
-			}
-			string head = data.Substring(pos, hl - pos);
-			array<string> f = new array<string>();
-			head.Split(" ", f);
-			if (f.Count() != 4)
-			{
-				r.m_Fail = "Kopfzeile unlesbar: " + head;
-				return r;
-			}
-			int len = f[3].ToInt();
-			string lenText = len.ToString();
-			if (len < 0 || lenText != f[3])
-			{
-				r.m_Fail = "length unreadable: " + head;
-				return r;
-			}
-			int start = hl + 1;
-			if (start + len > total)
-			{
-				r.m_Fail = "frame shorter than announced";
-				return r;
-			}
-			if (f[0] == "end")
-			{
-				r.m_Framed = true;
-				return r;
-			}
-			DZS_DzbotSection sec = new DZS_DzbotSection();
-			sec.m_Kind = f[0];
-			sec.m_Key = f[1];
-			sec.m_Rev = f[2];
-			sec.m_Len = len;
-			sec.m_Chunks = new array<string>();
-			int at = start;
-			int end = start + len;
-			while (at < end)
-			{
-				int want = Math.Min(DZS_DzbotSection.PIECE, end - at);
-				string piece = data.Substring(at, want);
-				if (at + want < end)
-				{
-					int cut = DZS_Utf8.SafeCut(piece, want);
-					if (cut > 0 && cut < want)
-					{
-						piece = piece.Substring(0, cut);
-						want = cut;
-					}
-				}
-				sec.m_Chunks.Insert(piece);
-				at += want;
-			}
-			if (len <= DZS_DzbotSection.PIECE && sec.m_Chunks.Count() == 1)
-				sec.m_Body = sec.m_Chunks[0];
-			else if (len == 0)
-				sec.m_Body = "";
-			r.m_Sections.Insert(sec);
-			pos = start + len;
-			if (pos < total && data.Substring(pos, 1) == "\n")
-				pos++;
-			if (sec.m_Kind == "json" && !r.m_Json)
-			{
-				DZS_SrcDoc doc = DZS_SrcJson.Parse(sec.m_Chunks);
-				if (!doc || !doc.m_Root)
-				{
-					r.m_Fail = "JSON unlesbar";
-					return r;
-				}
-				r.m_Json = doc.m_Root;
-			}
-		}
-		return r;
+		m_Pos = nl + 1;
+		return true;
 	}
 
-	static string Q(string s)
+	// A section's head line, "kind key revision length".
+	protected void NextSection()
 	{
-		return DZS_TextForm.Str(s);
+		int hl = -1;
+		if (m_Pos < m_Total)
+			hl = m_Data.IndexOfFrom(m_Pos, "\n");
+		if (hl < 0)
+		{
+			Fail("frame incomplete");
+			return;
+		}
+		string head = m_Data.Substring(m_Pos, hl - m_Pos);
+		array<string> f = new array<string>();
+		head.Split(" ", f);
+		if (f.Count() != 4)
+		{
+			Fail("Kopfzeile unlesbar: " + head);
+			return;
+		}
+		int len = f[3].ToInt();
+		string lenText = len.ToString();
+		if (len < 0 || lenText != f[3])
+		{
+			Fail("length unreadable: " + head);
+			return;
+		}
+		m_At = hl + 1;
+		m_End = m_At + len;
+		if (m_End > m_Total)
+		{
+			Fail("frame shorter than announced");
+			return;
+		}
+		if (f[0] == "end")
+		{
+			m_R.m_Framed = true;
+			End();
+			return;
+		}
+		m_Sec = new DZS_DzbotSection();
+		m_Sec.m_Kind = f[0];
+		m_Sec.m_Key = f[1];
+		m_Sec.m_Rev = f[2];
+		m_Sec.m_Len = len;
+		m_Sec.m_Chunks = new array<string>();
+	}
+
+	protected void CutPiece()
+	{
+		int want = Math.Min(BIG, m_End - m_At);
+		string big = m_Data.Substring(m_At, want);
+		int at = 0;
+		while (at < want)
+		{
+			int take = Math.Min(DZS_DzbotSection.PIECE, want - at);
+			// a piece never ends inside a character, unless the section ends there
+			if (m_At + at + take < m_End)
+			{
+				int cut = Boundary(big, at, at + take);
+				if (cut > at)
+					take = cut - at;
+				else if (at > 0)
+					break;
+			}
+			string piece = big.Substring(at, take);
+			m_Sec.m_Chunks.Insert(piece);
+			at += take;
+		}
+		m_At += at;
+	}
+
+	// The last character boundary at or before 'pos' in 'big'; at its very end the last character may be cut off, so the
+	// boundary before that character counts there.
+	protected static int Boundary(string big, int from, int pos)
+	{
+		if (pos < big.Length())
+			return DZS_Utf8.SafeCut(big, pos);
+		int p = pos - 1;
+		while (p > from && DZS_Utf8.IsContinuation(big, p))
+			p--;
+		if (DZS_Utf8.Byte(big, p) < 128)
+			return pos;
+		return p;
+	}
+
+	protected void CloseSection()
+	{
+		DZS_DzbotSection sec = m_Sec;
+		m_Sec = null;
+		if (sec.m_Len == 0)
+			sec.m_Body = "";
+		else if (sec.m_Len <= DZS_DzbotSection.PIECE && sec.m_Chunks.Count() == 1)
+			sec.m_Body = sec.m_Chunks[0];
+		m_R.m_Sections.Insert(sec);
+		m_Pos = m_End;
+		if (m_Pos < m_Total && m_Data.Substring(m_Pos, 1) == "\n")
+			m_Pos++;
+		if (sec.m_Kind != "json" || m_R.m_Json)
+			return;
+		DZS_SrcDoc doc = DZS_SrcJson.Parse(sec.m_Chunks);
+		if (!doc.m_Root)
+		{
+			Fail("JSON unlesbar");
+			return;
+		}
+		m_R.m_Json = doc.m_Root;
 	}
 }
 
@@ -295,6 +431,9 @@ class DZS_DzbotCall : RestCallback
 	bool m_Dropped;
 	float m_T0;
 	ref Managed m_Data;
+	// a large answer while it is cut (the call stays open)
+	ref DZS_DzbotCut m_Cut;
+	float m_Secs;
 
 	override void OnSuccess(string data, int dataSize)
 	{
@@ -501,32 +640,81 @@ class DZS_DzbotClient : Managed
 		}
 	}
 
+	// answers from this size on are cut over several frames (Step)
+	static const int LARGE = 200000;
+	static const float CUT_MS = 14;
+
 	void Answer(DZS_DzbotCall c, string data, int size, string err)
 	{
+		c.m_Secs = GetGame().GetTickTime() - c.m_T0;
+		if (err != "")
+		{
+			DZS_DzbotReply failed = new DZS_DzbotReply();
+			failed.m_Fail = err;
+			failed.m_TimedOut = err == "timeout";
+			Deliver(c, failed);
+			return;
+		}
+		c.m_Cut = new DZS_DzbotCut(data);
+		if (size < LARGE)
+			StepCut(c, DZS_Job.ALL_AT_ONCE);
+	}
+
+	// Once per frame: a large answer goes on being cut.
+	void Step()
+	{
+		foreach (DZS_DzbotCall c : m_Open)
+		{
+			if (!c.m_Cut)
+				continue;
+			StepCut(c, CUT_MS);
+			return;
+		}
+	}
+
+	// How far the answer to a call is cut, -1 while there is none.
+	float CutShare(string tag)
+	{
+		foreach (DZS_DzbotCall c : m_Open)
+		{
+			if (c.m_Tag == tag && c.m_Cut && !c.m_Dropped)
+				return c.m_Cut.Share();
+		}
+		return -1;
+	}
+
+	protected void StepCut(DZS_DzbotCall c, float ms)
+	{
+		if (!c.m_Cut.Step(ms))
+			return;
+		DZS_DzbotReply r = c.m_Cut.m_R;
+		c.m_Cut = null;
+		Deliver(c, r);
+	}
+
+	protected void Deliver(DZS_DzbotCall c, DZS_DzbotReply r)
+	{
+		DZS_DzbotCall keep = c;
 		int at = m_Open.Find(c);
 		if (at >= 0)
 			m_Open.Remove(at);
-		float secs = GetGame().GetTickTime() - c.m_T0;
-		DZS_DzbotReply r;
-		if (err != "")
-		{
-			r = new DZS_DzbotReply();
-			r.m_Fail = err;
-			r.m_TimedOut = err == "timeout";
-		}
-		else
-			r = DZS_DzbotFrame.Parse(data);
-		r.m_Secs = secs;
+		r.m_Secs = keep.m_Secs;
 		string res = "ok";
 		if (!r.m_Framed)
 			res = "not framed (" + r.m_Fail + ")";
 		else if (!r.Ok())
 			res = "error " + r.Error();
-		int dl = data.Length();
-		DZS_Log.Info("dzbot: " + c.m_Tag + " answered in " + DZS_Num.Fixed(secs, 2) + " s, " + size + " bytes (" + dl + " in the string), " + res);
-		DZS_DzbotCall keep = c;
-		if (!c.m_Dropped && m_Listener)
+		DZS_Log.Info("dzbot: " + keep.m_Tag + " answered in " + DZS_Num.Fixed(r.m_Secs, 2) + " s, " + r.m_Bytes + " bytes, " + res);
+		int t0 = TickCount(0);
+		if (!keep.m_Dropped && m_Listener)
 			m_Listener.OnDzbot(keep, r);
+		// the game calls this outside the editor's update, which measures only itself
+		int ms = (TickCount(0) - t0) / 10000;
+		if (ms >= DZS_Kernel.HITCH_TICKS / 10000)
+		{
+			DZS_Log.Info("hitch: " + ms + " ms taking the answer to " + keep.m_Tag);
+			DZS_Telemetry.Hitch("answer " + keep.m_Tag, ms);
+		}
 		Pump();
 	}
 }

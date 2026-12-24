@@ -237,6 +237,7 @@ class DZS_DzbotProvider : DZS_StoreProvider
 	override string PageLabel(string folder) { return DZS_Texts.Pick("In dzbot öffnen", "Open in dzbot"); }
 	override string EditPlace() { return "dzbot"; }
 	override void Fetch(string folder) { m_P.Fetch(folder); }
+	override void FetchAgain(string folder) { m_P.FetchAgain(folder); }
 	override void Save(string folder, array<ref DZS_SaveFile> files) { m_P.Save(folder, files); }
 	override bool AutoSaveOff(string folder, out string de, out string en)
 	{
@@ -745,6 +746,8 @@ class DZS_DzbotPlugin : DZS_Plugin
 	{
 		m_Now += dt;
 		WatchFrame();
+		m_Client.Step();
+		UpdateLoading();
 		m_Catalog.Update();
 		m_Friends.Tick();
 		UpdateFlow(dt);
@@ -989,7 +992,7 @@ class DZS_DzbotPlugin : DZS_Plugin
 		else if (tag == "projects")
 			OnProjects(r);
 		else if (tag == "load")
-			OnLoad(r, q);
+			OnFetched(r, q);
 		else if (tag == "poll")
 			OnPoll(r);
 		else if (tag == "save")
@@ -1432,9 +1435,88 @@ class DZS_DzbotPlugin : DZS_Plugin
 			return;
 		}
 		DZS_Log.Info("dzbot: loading " + pref);
-		m_Kernel.GetScreen().ShowMessage("dzbot", "info", DZS_W.Literal(DZS_Texts.Pick("Lädt aus dzbot …", "Loading from dzbot …")), 10.0);
+		DZS_Handover.TakeFetched("");
+		m_Client.Drop("main", "load");
+		ShowLoading(folder);
 		string fields = "\"project\":" + DZS_DzbotFrame.Q(pref);
 		AuthPost("main", "load", "/editor/project/load", fields, null, null);
+	}
+
+	// After the world change the answer fetched in the main menu opens: a project of several MB is not sent twice.
+	void FetchAgain(string folder)
+	{
+		array<ref array<string>> kept = DZS_Handover.TakeFetched(folder);
+		if (!kept)
+		{
+			Fetch(folder);
+			return;
+		}
+		DZS_DzbotReply r = DZS_DzbotReply.FromTexts(kept);
+		DZS_Log.Info("dzbot: " + RefOf(folder) + " opens from the answer fetched before the world change");
+		OnLoad(r, null);
+	}
+
+	// ---- the wait for a project (Fetch until its answer is taken) ----
+
+	protected ref DZS_ProgressDialog m_Loading;
+
+	protected void ShowLoading(string folder)
+	{
+		EndLoading();
+		string title = folder;
+		DZS_DzbotProject dp = m_Projects.Get(RefOf(folder));
+		if (dp && dp.m_Name != "")
+			title = dp.m_Name;
+		m_Loading = new DZS_ProgressDialog("dzbot", title, DZS_Texts.Pick("Lädt aus dzbot", "Loading from dzbot"), true);
+		m_Loading.SetRunning();
+		m_Loading.m_OnResult.Insert(OnLoadingResult);
+		m_Loading.Open();
+	}
+
+	protected void UpdateLoading()
+	{
+		if (!m_Loading)
+			return;
+		float share = m_Client.CutShare("load");
+		if (share < 0)
+			return;
+		m_Loading.SetVerb(DZS_Texts.Pick("Liest das Projekt", "Reading the project"));
+		m_Loading.SetShare(share);
+	}
+
+	protected void EndLoading()
+	{
+		DZS_ProgressDialog d = m_Loading;
+		m_Loading = null;
+		if (d)
+			d.Close();
+	}
+
+	void OnLoadingResult(DZS_Dialog d, string result)
+	{
+		if (result != "cancel" || d != m_Loading)
+			return;
+		m_Loading = null;
+		m_Client.Drop("main", "load");
+		DZS_Log.Info("dzbot: loading cancelled by the user");
+		Projects().Fetched("", false, "", "");
+	}
+
+	// The answer to Fetch. Without the dialog it was cancelled while the request waited for a new token.
+	protected void OnFetched(DZS_DzbotReply r, DZS_DzbotAuthReq q)
+	{
+		if (!m_Loading)
+			return;
+		EndLoading();
+		OnLoad(r, q);
+	}
+
+	// The project's map is another world: the answer stays for the opening after the change.
+	protected void KeepForWorld(DZS_DzbotReply r, string folder, string mapKey)
+	{
+		if (DZS_Maps.WorldOf(mapKey) == m_Kernel.GetWorld())
+			return;
+		DZS_Handover.KeepFetched(folder, r.ToTexts());
 	}
 
 	protected void OnLoad(DZS_DzbotReply r, DZS_DzbotAuthReq q)
@@ -1493,7 +1575,10 @@ class DZS_DzbotPlugin : DZS_Plugin
 		if (fixedMap == "" && maps.Count() > 1)
 		{
 			string kept = ChosenMap(projectPart);
-			if (DZS_ProjectFile.IsV2(projectChunks))
+			DZS_PFData head = DZS_ProjectFile.ReadHead(projectChunks);
+			if (head.m_V2 && head.m_MapKey != "")
+				kept = head.m_MapKey;
+			else if (head.m_V2)
 				kept = DZS_WorkFolder.MapOf(DZS_WorkFolder.RootOf(projectChunks));
 			map<string, string> carry = DZS_Handover.Carry();
 			if (m_PendMap == "" && carry.Get("dzbot.pendRef") == dp.m_Ref)
@@ -1588,6 +1673,8 @@ class DZS_DzbotPlugin : DZS_Plugin
 			m_ReloadView = "";
 			pp.DeleteBackup();
 		}
+		else
+			KeepForWorld(r, folder, dp.m_MapKey);
 		pp.Fetched(folder, true, "", "");
 	}
 

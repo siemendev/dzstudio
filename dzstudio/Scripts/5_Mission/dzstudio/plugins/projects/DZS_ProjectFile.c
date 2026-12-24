@@ -235,6 +235,18 @@ class DZS_PFData : Managed
 	}
 }
 
+// The members at the start and the end of a version 2 project file (DZS_ProjectFile.Ends): the nodes at the start with
+// their place in m_Doc, `extensions` read on its own in m_TailDoc with its place in m_Doc.
+class DZS_PFEnds : Managed
+{
+	ref DZS_SrcDoc m_Doc;
+	ref DZS_SrcNode m_Slug;
+	ref DZS_SrcNode m_Map;
+	ref DZS_SrcDoc m_TailDoc;
+	int m_ExtStart;
+	int m_ExtEnd;
+}
+
 class DZS_ProjectFile
 {
 	static const string NAME = "project.dzstudio.json";
@@ -473,6 +485,91 @@ class DZS_ProjectFile
 			d.m_MapRaw = mp.m_Str;
 			d.m_MapKey = DZS_Maps.FromFormat(mp.m_Str);
 		}
+		return d;
+	}
+
+	// The members at both ends of a version 2 file, for reading and changing them without the blocks between, which make
+	// up nearly all of a large file; null when the file is laid out otherwise (the caller reads it whole).
+	static DZS_PFEnds Ends(array<string> chunks)
+	{
+		if (!chunks)
+			return null;
+		array<string> keys = {"format", "version", "map", "slug"};
+		DZS_SrcJsonSteps steps = new DZS_SrcJsonSteps(chunks, 1);
+		DZS_SrcNode head = steps.Head(keys);
+		if (!head)
+			return null;
+		DZS_PFEnds e = new DZS_PFEnds();
+		e.m_Doc = steps.Result();
+		e.m_Slug = head.Get("slug");
+		e.m_Map = head.Get("map");
+		if (!e.m_Slug || !e.m_Map)
+			return null;
+		// the last top-level member, searched from the end; the same key further inside does not end the document
+		array<string> pieces = e.m_Doc.m_Chunks;
+		string key = "\"extensions\"";
+		string after = "";
+		int tries = 0;
+		for (int i = pieces.Count() - 1; i >= 0; i--)
+		{
+			string look = pieces[i] + after;
+			int at = look.LastIndexOf(key);
+			while (at >= 0 && at < pieces[i].Length())
+			{
+				if (EndsAt(e, i, at))
+					return e;
+				tries++;
+				if (tries >= MAX_END_TRIES || at == 0)
+					break;
+				look = DZS_Utf8.Part(look, 0, at);
+				at = look.LastIndexOf(key);
+			}
+			if (tries >= MAX_END_TRIES || pieces.Count() - i > MAX_END_PIECES)
+				return null;
+			int keep = Math.Min(key.Length() - 1, pieces[i].Length());
+			after = DZS_Utf8.Part(pieces[i], 0, keep);
+		}
+		return null;
+	}
+
+	protected static const int MAX_END_TRIES = 6;
+	protected static const int MAX_END_PIECES = 600;
+
+	// Whether the "extensions" at byte 'at' of piece 'i' is the document's last member.
+	protected static bool EndsAt(DZS_PFEnds e, int i, int at)
+	{
+		array<string> pieces = e.m_Doc.m_Chunks;
+		array<string> tail = new array<string>();
+		tail.Insert("{");
+		string first = DZS_Utf8.Part(pieces[i], at, pieces[i].Length() - at);
+		tail.Insert(first);
+		for (int k = i + 1; k < pieces.Count(); k++)
+			tail.Insert(pieces[k]);
+		DZS_SrcDoc doc = DZS_SrcJson.Parse(tail);
+		if (!doc.m_Root || !doc.m_Root.IsObj() || doc.m_Root.Count() != 1)
+			return false;
+		DZS_SrcNode ext = doc.m_Root.Get("extensions");
+		if (!ext || !ext.IsObj())
+			return false;
+		// from the tail's bytes to the file's; the tail has one brace in front
+		int shift = e.m_Doc.m_Starts[i] + at - 1;
+		e.m_ExtStart = ext.m_Start + shift;
+		e.m_ExtEnd = ext.m_End + shift;
+		e.m_TailDoc = doc;
+		return true;
+	}
+
+	// What a project list shows (status, name, map, groups) from the ends of the file; a file laid out otherwise is read
+	// whole.
+	static DZS_PFData ReadInfo(array<string> chunks)
+	{
+		DZS_PFData d = ReadHead(chunks);
+		if (d.m_Status != "ok" || !d.m_V2)
+			return Read(chunks);
+		DZS_PFEnds e = Ends(chunks);
+		if (!e)
+			return Read(chunks);
+		ReadV2(e.m_TailDoc, e.m_TailDoc.m_Root, d);
 		return d;
 	}
 
@@ -1022,6 +1119,9 @@ class DZS_ProjectFile
 	{
 		if (!chunks)
 			return null;
+		array<string> quick = RewriteEnds(chunks, name, mapKey, viewPart, base, keepSlug);
+		if (quick)
+			return quick;
 		DZS_SrcDoc doc = DZS_SrcJson.Parse(chunks);
 		if (!IsV2Doc(doc))
 			return null;
@@ -1069,6 +1169,55 @@ class DZS_ProjectFile
 		}
 		doc.AppendSlice(result, at, doc.Size());
 		return result;
+	}
+
+	// RewriteV2 on the ends of the file alone; null when it is laid out otherwise or is no version 2.
+	protected static array<string> RewriteEnds(array<string> chunks, string name, string mapKey, string viewPart, string base, bool keepSlug)
+	{
+		DZS_PFData head = ReadHead(chunks);
+		if (!head.m_V2)
+			return null;
+		DZS_PFEnds e = Ends(chunks);
+		if (!e)
+			return null;
+		DZS_Json part = DZS_Json.Obj();
+		DZS_Json slug = e.m_Slug.ToJson();
+		DZS_Json mapJson = e.m_Map.ToJson();
+		DZS_Json ext = e.m_TailDoc.m_Root.Get("extensions").ToJson();
+		part.Set("slug", slug);
+		part.Set("map", mapJson);
+		part.Set("extensions", ext);
+		ApplyV2(part, name, mapKey, viewPart, base, keepSlug);
+		array<string> result = new array<string>();
+		DZS_SrcNode a = e.m_Map;
+		DZS_SrcNode b = e.m_Slug;
+		string aKey = "map";
+		string bKey = "slug";
+		if (b.m_Start < a.m_Start)
+		{
+			a = e.m_Slug;
+			b = e.m_Map;
+			aKey = "slug";
+			bKey = "map";
+		}
+		e.m_Doc.AppendSlice(result, 0, a.m_Start);
+		AppendValue(result, part.Get(aKey));
+		e.m_Doc.AppendSlice(result, a.m_End, b.m_Start);
+		AppendValue(result, part.Get(bKey));
+		e.m_Doc.AppendSlice(result, b.m_End, e.m_ExtStart);
+		AppendValue(result, part.Get("extensions"));
+		e.m_Doc.AppendSlice(result, e.m_ExtEnd, e.m_Doc.Size());
+		return result;
+	}
+
+	// A top-level member's value as the file's text form writes it.
+	protected static void AppendValue(array<string> into, DZS_Json value)
+	{
+		DZS_TextWriter w = new DZS_TextWriter();
+		DZS_TextForm.Value(w, value, 1);
+		array<string> written = w.Finish();
+		foreach (string piece : written)
+			into.Insert(piece);
 	}
 
 	protected static bool HasDuplicate(DZS_SrcNode obj, string key)

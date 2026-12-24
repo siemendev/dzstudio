@@ -49,6 +49,9 @@ class DZS_StoreProvider : Managed
 	string EditPlace() { return ""; }
 	// Fetch the current state into the folder, then call DZS_ProjectsPlugin.Fetched.
 	void Fetch(string folder) {}
+	// The same after the world of the project's map was loaded for it: a provider that kept what it fetched before
+	// (DZS_Handover.s_Fetched) takes that instead of asking again.
+	void FetchAgain(string folder) { Fetch(folder); }
 	void Save(string folder, array<ref DZS_SaveFile> files) {}
 	// A save of this folder is still undecided (e.g. shown as failed, repeated in the background): a new one waits.
 	bool SaveRunning(string folder) { return false; }

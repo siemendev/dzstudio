@@ -655,8 +655,8 @@ class DZS_BrowserDialog : DZS_Dialog
 			Rebuild();
 			return;
 		}
-		array<ref DZS_ProjectInfo> recent = m_P.Recent("", 0, false);
 		array<ref DZS_ProjectInfo> all = DZS_LocalStore.List();
+		array<ref DZS_ProjectInfo> recent = m_P.Recent("", 0, false, all);
 		foreach (DZS_ProjectInfo r : recent)
 			m_All.Insert(r);
 		array<ref DZS_ProjectInfo> never = new array<ref DZS_ProjectInfo>();

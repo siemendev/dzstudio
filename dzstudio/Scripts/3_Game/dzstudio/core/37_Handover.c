@@ -14,6 +14,27 @@ class DZS_Handover
 	// the collaboration plugin's own carry-over (plain texts, the mission module is reloaded)
 	static ref map<string, string> s_Carry;
 
+	// What a storage provider fetched before the world change, for the same project after it (DZS_StoreProvider.FetchAgain):
+	// taken once, dropped by any other opening.
+	static string s_FetchedFor;
+	static ref array<ref array<string>> s_Fetched;
+
+	static void KeepFetched(string folder, array<ref array<string>> texts)
+	{
+		s_FetchedFor = folder;
+		s_Fetched = texts;
+	}
+
+	static array<ref array<string>> TakeFetched(string folder)
+	{
+		array<ref array<string>> r = null;
+		if (s_FetchedFor == folder)
+			r = s_Fetched;
+		s_FetchedFor = "";
+		s_Fetched = null;
+		return r;
+	}
+
 	static void SetShared(string name, string mapKey, array<string> chunks, string plate, string folder = "")
 	{
 		Set("shared", folder, mapKey);
