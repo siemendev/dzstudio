@@ -148,6 +148,20 @@ class DZS_DzbotProject : Managed
 	ref DZS_Json m_SettingsList;
 	ref array<ref DZS_DzbotSetting> m_Settings = new array<ref DZS_DzbotSetting>();
 	int m_ManifestRev;
+	// what this editor last saved, when dzbot's project file is exactly that (its revision m_SentRev): the next save
+	// sends only what changed (DZS_DzbotPatch); -1 after an open, a reload or a failed save
+	ref DZS_Json m_SentTree;
+	ref map<string, ref array<string>> m_SentIds;
+	int m_SentRev = -1;
+	// dzbot said in its load answer that its save takes patches ("savePatch")
+	bool m_PatchOk;
+
+	void ForgetSent()
+	{
+		m_SentTree = null;
+		m_SentIds = null;
+		m_SentRev = -1;
+	}
 
 	DZS_DzbotFile FileByKey(string key)
 	{
@@ -196,6 +210,12 @@ class DZS_DzbotSave : Managed
 	// a local project uploaded into the mod (DZS_DzbotUpload), not the open project; m_Map is its map
 	bool m_Upload;
 	string m_Map;
+	// the project file's tree and object ids (DZS_SaveFile), and whether this save sends a patch of them
+	ref DZS_Json m_Tree;
+	ref map<string, ref array<string>> m_Ids;
+	bool m_Patched;
+	// a patch was refused: the whole file
+	bool m_NoPatch;
 }
 
 // Who may own a new mod: "me" or "org:<id>".
@@ -499,6 +519,8 @@ class DZS_DzbotPlugin : DZS_Plugin
 	override void OnRegister()
 	{
 		DZS_Telemetry.SetTarget(TELEMETRY_URL);
+		string verify;
+		s_PatchVerify = GetCLIParam("dzsDzbotPatchVerify", verify);
 		// the catalog of versions up to 0.5 (German names) is a cache and is fetched again
 		DZS_LegacyNames.Drop("$profile:dzstudio\\dzbot\\katalog.jsonl");
 		DZS_LegacyNames.Drop("$profile:dzstudio\\dzbot\\katalog-revision.txt");
@@ -1520,6 +1542,11 @@ class DZS_DzbotPlugin : DZS_Plugin
 		DZS_Files.MakeDirs(DZS_LocalStore.Dir(folder));
 		DZS_DzbotFile loadedFile = ProjectFileOf(r);
 		dp.m_ProjectFile = loadedFile;
+		dp.ForgetSent();
+		DZS_SrcNode patchOk = r.m_Json.Get("savePatch");
+		dp.m_PatchOk = false;
+		if (patchOk && patchOk.IsBool())
+			dp.m_PatchOk = patchOk.m_Bool;
 		DZS_SrcNode man = r.m_Json.Get("manifest");
 		dp.m_ManifestRev = 0;
 		if (man && man.IsObj())
@@ -1553,7 +1580,7 @@ class DZS_DzbotPlugin : DZS_Plugin
 		RemoveStale(folder, keep);
 		DZS_Files.Write(DZS_LocalStore.Path(folder, DZS_ProjectFile.NAME), own);
 		string loadedHead = "dzbot: loaded project " + dp.m_Kind + " " + dp.m_Ref + " '" + dp.m_Name + "'";
-		DZS_Log.Info(loadedHead + " map " + dp.m_MapKey + ", project file " + (projectChunks != null) + ", reload " + reloading);
+		DZS_Log.Info(loadedHead + " map " + dp.m_MapKey + ", project file " + (projectChunks != null) + ", reload " + reloading + ", patch saves " + dp.m_PatchOk);
 		if (reloading)
 		{
 			// the local changes are given up for dzbot's state: no backup question at the reopen
@@ -2043,6 +2070,7 @@ class DZS_DzbotPlugin : DZS_Plugin
 		if (!dp)
 			return;
 		DZS_DzbotFile cur = ProjectFileOf(r);
+		dp.ForgetSent();
 		if (cur)
 		{
 			dp.m_ProjectFile = cur;
@@ -2257,7 +2285,11 @@ class DZS_DzbotPlugin : DZS_Plugin
 		foreach (DZS_SaveFile f : files)
 		{
 			if (!f.m_Delete && f.m_Rel == DZS_ProjectFile.NAME)
+			{
 				chunks = f.m_Chunks;
+				sv.m_Tree = f.m_Tree;
+				sv.m_Ids = f.m_ObjectIds;
+			}
 		}
 		if (!chunks)
 		{
@@ -2277,6 +2309,27 @@ class DZS_DzbotPlugin : DZS_Plugin
 			return;
 		}
 		string rv = pf.m_Rev.ToString();
+		if (dp.m_PatchOk && !sv.m_NoPatch && !sv.m_Upload && sv.m_Tree && dp.m_SentTree && dp.m_SentRev == pf.m_Rev)
+		{
+			int changed;
+			int tp = TickCount(0);
+			array<string> patch = DZS_DzbotPatch.Make(dp.m_SentTree, dp.m_SentIds, sv.m_Tree, sv.m_Ids, changed);
+			int patchMs = (TickCount(0) - tp) / 10000;
+			string badPatch;
+			if (patch && GetCLIParam("dzsDzbotBadPatch", badPatch) && !s_BadPatchDone)
+				patch = SpoilPatch(patch);
+			if (patch)
+			{
+				DZS_DzbotSection pp = DZS_DzbotSection.FromChunks("patch", pf.m_Key, rv, patch);
+				sv.m_Parts.Insert(pp);
+				sv.m_Entries.Insert("{\"key\":" + DZS_DzbotFrame.Q(pf.m_Key) + ",\"revision\":" + pf.m_Rev + ",\"patch\":true");
+				sv.m_PathOf.Set(pf.m_Key, pf.m_Path);
+				sv.m_Patched = true;
+				DZS_Log.Info("dzbot: save sends a patch of the project file: " + changed + " change(s), " + DZS_Files.Length(patch) + " bytes instead of " + DZS_Files.Length(chunks) + ", made in " + patchMs + " ms");
+				return;
+			}
+			DZS_Log.Info("dzbot: save sends the whole project file (too much changed for a patch, " + patchMs + " ms)");
+		}
 		DZS_DzbotSection ps = DZS_DzbotSection.FromChunks("file", pf.m_Key, rv, chunks);
 		sv.m_Parts.Insert(ps);
 		sv.m_Entries.Insert("{\"key\":" + DZS_DzbotFrame.Q(pf.m_Key) + ",\"revision\":" + pf.m_Rev);
@@ -2300,6 +2353,50 @@ class DZS_DzbotPlugin : DZS_Plugin
 		string d = hex.Substring(16, 4);
 		string e = hex.Substring(20, 12);
 		return a + "-" + b + "-4" + c.Substring(1, 3) + "-a" + d.Substring(1, 3) + "-" + e;
+	}
+
+	// developer check of a refused patch (-dzsDzbotBadPatch): one digit of the first removed line's checksum changed, once
+	protected static bool s_BadPatchDone;
+
+	protected static array<string> SpoilPatch(array<string> patch)
+	{
+		string text = "";
+		foreach (string piece : patch)
+			text += piece;
+		string mark = "\"removed\":[\"";
+		int at = text.IndexOf(mark);
+		if (at < 0)
+			return patch;
+		s_BadPatchDone = true;
+		int digit = at + mark.Length();
+		string flip = "0";
+		if (text.Get(digit) == "0")
+			flip = "1";
+		DZS_Log.Warn("dzbot: -dzsDzbotBadPatch: a removed line's checksum changed");
+		array<string> spoiled = {DZS_Utf8.Part(text, 0, digit) + flip + DZS_Utf8.Part(text, digit + 1, text.Length() - digit - 1)};
+		return spoiled;
+	}
+
+	// developer check of a patch: the SHA-256 of the whole file the editor wrote against dzbot's stored one
+	// (-dzsDzbotPatchVerify)
+	protected static bool s_PatchVerify;
+
+	protected void VerifyPatch(DZS_DzbotSave sv, DZS_DzbotReply r)
+	{
+		string stored = "";
+		DZS_SrcNode fl = r.m_Json.Get("files");
+		if (fl && fl.IsArr() && fl.m_Items.Count() > 0)
+			stored = DZS_DzbotCatalog.Text(fl.m_Items[0], "checksum");
+		foreach (DZS_SaveFile f : sv.m_Files)
+		{
+			if (f.m_Rel != DZS_ProjectFile.NAME)
+				continue;
+			string mine = DZS_Sha256.Of(f.m_Chunks);
+			if (mine == stored)
+				DZS_Log.Info("dzbot: patch verified, dzbot holds the same bytes as the editor (" + mine + ")");
+			else
+				DZS_Log.Warn("dzbot: patch verified, dzbot holds other bytes: editor " + mine + ", dzbot " + stored);
+		}
 	}
 
 	protected void SendSave()
@@ -2424,6 +2521,21 @@ class DZS_DzbotPlugin : DZS_Plugin
 		DZS_DzbotProject dp = m_Projects.Get(RefOf(sv.m_Folder));
 		if (!r.Ok())
 		{
+			if (dp)
+				dp.ForgetSent();
+			if (sv.m_Patched && dp && (err == "patch_mismatch" || err == "bad_request" || err == "checksum_mismatch"))
+			{
+				DZS_Log.Warn("dzbot: patch refused (" + err + ": " + r.Message() + ") — sending the whole file");
+				DZS_DzbotSave whole = new DZS_DzbotSave();
+				whole.m_Folder = sv.m_Folder;
+				whole.m_Files = sv.m_Files;
+				whole.m_Upload = sv.m_Upload;
+				whole.m_Map = sv.m_Map;
+				whole.m_NoPatch = true;
+				EndSave();
+				BeginSave(dp, whole, sv.m_Files);
+				return;
+			}
 			EndSave();
 			PlateAfter(sv);
 			if (err == "client_outdated")
@@ -2518,6 +2630,16 @@ class DZS_DzbotPlugin : DZS_Plugin
 				}
 			}
 		}
+		if (sv.m_Upload || !sv.m_Tree || !dp.m_ProjectFile)
+			dp.ForgetSent();
+		else
+		{
+			dp.m_SentTree = sv.m_Tree;
+			dp.m_SentIds = sv.m_Ids;
+			dp.m_SentRev = dp.m_ProjectFile.m_Rev;
+		}
+		if (sv.m_Patched && s_PatchVerify)
+			VerifyPatch(sv, r);
 		string written = "";
 		DZS_SrcNode wl = r.m_Json.Get("written");
 		if (wl && wl.IsArr())

@@ -71,6 +71,10 @@ class DZS_SaveFile : Managed
 	bool m_Delete;
 	bool m_HadOld;
 	bool m_Replaced;
+	// the project file only: the tree its text was written from, and per spawner block the element id of each object
+	// (a provider that sends only what changed compares them with the last ones it saved)
+	ref DZS_Json m_Tree;
+	ref map<string, ref array<string>> m_ObjectIds;
 }
 
 class DZS_LocalStore

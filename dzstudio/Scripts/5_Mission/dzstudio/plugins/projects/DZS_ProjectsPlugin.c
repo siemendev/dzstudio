@@ -172,6 +172,9 @@ class DZS_PlanBuild : Managed
 	int m_TicksText;
 	// what the group writers worked out per object, taken by the building blocks (DZS_SpawnerFormat.s_Parts)
 	ref map<string, ref DZS_SpawnerParts> m_Parts = new map<string, ref DZS_SpawnerParts>();
+	// the project file's tree and its objects' element ids, handed to the save file
+	ref DZS_Json m_Root;
+	ref map<string, ref array<string>> m_ObjectIds;
 
 	// How far the plan is, 0 … 1: the groups through their formats, then the building blocks.
 	float Share()
@@ -3292,6 +3295,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		DZS_SavePlan plan = b.m_Plan;
 		plan.m_ProjectPart = b.m_ProjectPart;
 		plan.m_Blocks = b.m_Build.m_Root;
+		b.m_ObjectIds = b.m_Build.m_ObjectIds;
 		b.m_Build = null;
 		plan.m_Base = m_Open.m_Base;
 		string name = m_Open.m_Name;
@@ -3300,6 +3304,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		DZS_Json shared = DZS_ProjectFile.ShareTop(plan.m_Blocks);
 		bool keepSlug = !plan.m_SaveAs && (m_Open.m_Folder.IndexOf("@") == 0 || m_Open.m_Provider == "shared");
 		DZS_Json root = DZS_ProjectFile.ComposeV2Root(shared, name, m_Open.m_MapKey, plan.m_Base, plan.m_ProjectPart, CameraView(), DZS_ProjectExtensions.Save(), keepSlug);
+		b.m_Root = root;
 		b.m_Text = new DZS_JsonWriteSteps(root, true, 5, true);
 	}
 
@@ -3309,6 +3314,8 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		DZS_SaveFile pf = new DZS_SaveFile();
 		pf.m_Rel = DZS_ProjectFile.NAME;
 		pf.m_Chunks = b.m_Text.Result();
+		pf.m_Tree = b.m_Root;
+		pf.m_ObjectIds = b.m_ObjectIds;
 		b.m_Text = null;
 		b.m_Parts = null;
 		plan.m_Files.Insert(pf);

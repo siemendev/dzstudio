@@ -577,14 +577,30 @@ class DZS_JsonWriteSteps : Managed
 	protected ref array<string> m_Result;
 	// values at m_Deep and below on one line each (a project's objects), the levels above indented
 	protected bool m_OneLine;
+	// the depth the root stands at in a larger file: a part written exactly as the whole file holds it (no final
+	// line break then)
+	protected int m_Base;
 
-	void DZS_JsonWriteSteps(DZS_Json root, bool pretty, int deep, bool oneLine = false)
+	void DZS_JsonWriteSteps(DZS_Json root, bool pretty, int deep, bool oneLine = false, int baseDepth = 0)
 	{
 		m_Root = root;
 		m_Pretty = pretty;
 		m_Deep = deep;
 		m_OneLine = oneLine;
+		m_Base = baseDepth;
 		Enter(root);
+	}
+
+	// The whole text at once.
+	static string Text(DZS_Json root, int deep, int baseDepth)
+	{
+		DZS_JsonWriteSteps w = new DZS_JsonWriteSteps(root, true, deep, true, baseDepth);
+		w.Step(1000000);
+		array<string> pieces = w.Result();
+		string text = "";
+		foreach (string piece : pieces)
+			text += piece;
+		return text;
 	}
 
 	array<string> Result()
@@ -594,7 +610,7 @@ class DZS_JsonWriteSteps : Managed
 
 	protected void Enter(DZS_Json v)
 	{
-		int depth = m_Open.Count();
+		int depth = m_Open.Count() + m_Base;
 		if (depth >= m_Deep || v.Count() == 0 || (v.m_Type != DZS_Json.ARR && v.m_Type != DZS_Json.OBJ))
 		{
 			v.Write(m_W, m_Pretty && !(m_OneLine && depth >= m_Deep), depth);
@@ -624,7 +640,7 @@ class DZS_JsonWriteSteps : Managed
 			if (i >= n.Count())
 			{
 				if (m_Pretty)
-					m_W.Append("\n" + DZS_Json.Indent(top));
+					m_W.Append("\n" + DZS_Json.Indent(top + m_Base));
 				if (n.m_Type == DZS_Json.ARR)
 					m_W.Append("]");
 				else
@@ -637,7 +653,7 @@ class DZS_JsonWriteSteps : Managed
 			if (i > 0)
 				m_W.Append(",");
 			if (m_Pretty)
-				m_W.Append("\n" + DZS_Json.Indent(top + 1));
+				m_W.Append("\n" + DZS_Json.Indent(top + 1 + m_Base));
 			DZS_Json item;
 			if (n.m_Type == DZS_Json.ARR)
 				item = n.At(i);
@@ -653,7 +669,7 @@ class DZS_JsonWriteSteps : Managed
 			}
 			Enter(item);
 		}
-		if (m_Pretty)
+		if (m_Pretty && m_Base == 0)
 			m_W.Append("\n");
 		m_Result = m_W.Finish();
 		return true;

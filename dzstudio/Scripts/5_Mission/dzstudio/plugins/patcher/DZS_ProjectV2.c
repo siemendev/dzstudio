@@ -351,6 +351,9 @@ class DZS_ProjectBuild : DZS_Job
 	int m_Gen;
 	// the result; null when the project went away meanwhile
 	ref DZS_Json m_Root;
+	// per spawner block id the element id of each of its objects, in the order of data.objects
+	ref map<string, ref array<string>> m_ObjectIds = new map<string, ref array<string>>();
+	protected ref array<string> m_GroupOids;
 	protected ref DZS_Json m_Blocks;
 	protected ref DZS_Json m_Changes;
 	protected ref DZS_ExtIndex m_Rec;
@@ -580,6 +583,7 @@ class DZS_ProjectBuild : DZS_Job
 				m_Ids = new array<string>();
 				m_Ids.Copy(m_Inst.GetChildren(gid));
 				m_Objects = DZS_Json.Arr();
+				m_GroupOids = new array<string>();
 				m_Issues = new DZS_Issues();
 				m_Oi = 0;
 			}
@@ -594,10 +598,15 @@ class DZS_ProjectBuild : DZS_Job
 					continue;
 				DZS_Json obj = DZS_ProjectV2.ObjectEntry(m_Sf, m_Inst, oid, m_Issues, m_WorldSize, m_Unique, m_Objects.Count());
 				if (obj)
+				{
 					m_Objects.Add(obj);
+					m_GroupOids.Insert(oid);
+				}
 			}
 			DZS_Json b = DZS_ProjectV2.GroupBlock(m_Inst, gid, m_Unique, m_Objects);
 			m_Blocks.Add(b);
+			m_ObjectIds.Set(m_Unique, m_GroupOids);
+			m_GroupOids = null;
 			m_Ids = null;
 			m_Objects = null;
 			m_At++;

@@ -1,0 +1,2 @@
+- Saving a dzbot project sends only what changed. After the first save since opening, moving a few objects in a project with 7,800 of them uploads about one kilobyte instead of one and a half megabytes, so saving stays quick however large the project is and however slow the connection.
+- If dzbot cannot take a change that way, the editor sends the whole project as before, on its own.
