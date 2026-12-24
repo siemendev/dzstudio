@@ -575,12 +575,15 @@ class DZS_JsonWriteSteps : Managed
 	protected ref array<DZS_Json> m_Open = new array<DZS_Json>();
 	protected ref array<int> m_Next = new array<int>();
 	protected ref array<string> m_Result;
+	// values at m_Deep and below on one line each (a project's objects), the levels above indented
+	protected bool m_OneLine;
 
-	void DZS_JsonWriteSteps(DZS_Json root, bool pretty, int deep)
+	void DZS_JsonWriteSteps(DZS_Json root, bool pretty, int deep, bool oneLine = false)
 	{
 		m_Root = root;
 		m_Pretty = pretty;
 		m_Deep = deep;
+		m_OneLine = oneLine;
 		Enter(root);
 	}
 
@@ -594,7 +597,7 @@ class DZS_JsonWriteSteps : Managed
 		int depth = m_Open.Count();
 		if (depth >= m_Deep || v.Count() == 0 || (v.m_Type != DZS_Json.ARR && v.m_Type != DZS_Json.OBJ))
 		{
-			v.Write(m_W, m_Pretty, depth);
+			v.Write(m_W, m_Pretty && !(m_OneLine && depth >= m_Deep), depth);
 			return;
 		}
 		if (v.m_Type == DZS_Json.ARR)

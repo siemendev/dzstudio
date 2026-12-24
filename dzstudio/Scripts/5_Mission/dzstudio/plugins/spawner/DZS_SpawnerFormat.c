@@ -646,7 +646,34 @@ class DZS_SpawnerFormat : DZS_Format
 		}
 	}
 
+	// The entry of one object in a spawner file, as text.
 	string Entry(DZS_Instance inst, string id, DZS_Issues issues, float worldSize, DZS_WriteResult res)
+	{
+		DZS_SpawnerParts p = Parts(inst, id, issues, worldSize, res);
+		if (s_Parts)
+			s_Parts.Set(id, p);
+		string s = "        {\n";
+		s += "            \"name\": " + DZS_TextForm.Str(p.m_Name) + ",\n";
+		s += "            \"pos\": [" + Commas(p.m_Pos) + "],\n";
+		s += "            \"ypr\": [" + Commas(p.m_Ypr) + "],\n";
+		s += "            \"scale\": " + p.m_Scale + ",\n";
+		s += "            \"enableCEPersistency\": " + p.m_Persist + ",\n";
+		s += "            \"customString\": " + DZS_TextForm.Str(p.m_Custom);
+		if (p.m_Unknown)
+		{
+			for (int i = 0; i < p.m_Unknown.Count(); i++)
+				s += ",\n            " + p.m_Unknown.At(i).At(0).m_Str + ": " + p.m_Unknown.At(i).At(1).m_Str;
+		}
+		s += "\n        }";
+		return s;
+	}
+
+	// While a save plan runs, the parts each group writer worked out per object id, so the project build takes them
+	// instead of checking every object a second time (DZS_ProjectV2.ObjectEntry).
+	static ref map<string, ref DZS_SpawnerParts> s_Parts;
+
+	// The values of one object as a spawner file holds them, its issues added and its file position recorded in res.
+	DZS_SpawnerParts Parts(DZS_Instance inst, string id, DZS_Issues issues, float worldSize, DZS_WriteResult res)
 	{
 		string name, pos, ypr, scale, persist, custom;
 		inst.GetField(id, DZS_Obj.NAME, name);
@@ -655,6 +682,9 @@ class DZS_SpawnerFormat : DZS_Format
 		inst.GetField(id, DZS_Obj.SCALE, scale);
 		inst.GetField(id, DZS_Obj.PERSIST, persist);
 		inst.GetField(id, DZS_Obj.CUSTOM, custom);
+		DZS_Json read = ReadOf(inst, id);
+		// the snapshot of the fields as read (SnapshotOf), compared before the defaults below fill empty ones
+		bool unchanged = read && SameFields(read.Get("f"), name, pos, ypr, scale, persist, custom);
 		if (pos == "")
 			pos = "0.0 0.0 0.0";
 		if (ypr == "")
@@ -666,8 +696,6 @@ class DZS_SpawnerFormat : DZS_Format
 		string what = name;
 		if (what == "")
 			what = id;
-		DZS_Json read = ReadOf(inst, id);
-		bool unchanged = read && SameSnapshot(read.Get("f"), SnapshotOf(inst, id));
 		bool placeholder = read && read.GetBool("ph");
 		string filePos, fileYpr;
 		if (!FileValues(name, pos, ypr, scale, read, unchanged, filePos, fileYpr))
@@ -725,22 +753,30 @@ class DZS_SpawnerFormat : DZS_Format
 		res.m_FileX.Insert(fx);
 		res.m_FileY.Insert(fy);
 		res.m_FileZ.Insert(fz);
-		string s = "        {\n";
-		s += "            \"name\": " + DZS_TextForm.Str(name) + ",\n";
-		s += "            \"pos\": [" + Commas(filePos) + "],\n";
-		s += "            \"ypr\": [" + Commas(fileYpr) + "],\n";
-		s += "            \"scale\": " + scale + ",\n";
-		s += "            \"enableCEPersistency\": " + persist + ",\n";
-		s += "            \"customString\": " + DZS_TextForm.Str(custom);
-		if (read && read.Get("u"))
-		{
-			DZS_Json u = read.Get("u");
-			for (int i = 0; i < u.Count(); i++)
-				s += ",\n            " + u.At(i).At(0).m_Str + ": " + u.At(i).At(1).m_Str;
-		}
-		s += "\n        }";
-		return s;
+		DZS_SpawnerParts p = new DZS_SpawnerParts();
+		p.m_Name = name;
+		p.m_Pos = filePos;
+		p.m_Ypr = fileYpr;
+		p.m_Scale = scale;
+		p.m_Persist = persist;
+		p.m_Custom = custom;
+		if (read)
+			p.m_Unknown = read.Get("u");
+		return p;
 	}
+
+	static bool SameFields(DZS_Json f, string name, string pos, string ypr, string scale, string persist, string custom)
+	{
+		if (!f || !f.IsArr() || f.Count() != 6)
+			return false;
+		return f.At(0).m_Str == name && f.At(1).m_Str == pos && f.At(2).m_Str == ypr && f.At(3).m_Str == scale && f.At(4).m_Str == persist && f.At(5).m_Str == custom;
+	}
+
+	// The companion as read from the file, parsed once per text: every save asks for it of every object. Callers
+	// only read the result.
+	protected static ref map<string, string> s_ReadText;
+	protected static ref map<string, ref DZS_Json> s_ReadJson;
+	static const int READ_MEMO_MAX = 200000;
 
 	static DZS_Json ReadOf(DZS_Instance inst, string id)
 	{
@@ -748,8 +784,19 @@ class DZS_SpawnerFormat : DZS_Format
 		string data;
 		if (!inst.GetCompanion(id, READ_TYPE, ver, data))
 			return null;
+		if (!s_ReadText || s_ReadText.Count() > READ_MEMO_MAX)
+		{
+			s_ReadText = new map<string, string>();
+			s_ReadJson = new map<string, ref DZS_Json>();
+		}
+		string held;
+		if (s_ReadText.Find(id, held) && held == data)
+			return s_ReadJson.Get(id);
 		string err;
-		return DZS_Json.ParseText(data, err);
+		DZS_Json parsed = DZS_Json.ParseText(data, err);
+		s_ReadText.Set(id, data);
+		s_ReadJson.Set(id, parsed);
+		return parsed;
 	}
 
 	// Position and angles as a file holds them. A model path: the values read while unchanged, else the game's
@@ -858,6 +905,18 @@ class DZS_SpawnerReader : DZS_FormatReader
 }
 
 // Objects written in slices; ids are taken at the start (the caller reads the state as it was then).
+// One object's values in a spawner file: numbers as their text, members the editor does not know as raw JSON pairs.
+class DZS_SpawnerParts : Managed
+{
+	string m_Name;
+	string m_Pos;
+	string m_Ypr;
+	string m_Scale;
+	string m_Persist;
+	string m_Custom;
+	ref DZS_Json m_Unknown;
+}
+
 class DZS_SpawnerWriter : DZS_FormatWriter
 {
 	protected DZS_SpawnerFormat m_Format;

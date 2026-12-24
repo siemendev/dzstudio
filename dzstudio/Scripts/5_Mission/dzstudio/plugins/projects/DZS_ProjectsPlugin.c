@@ -166,6 +166,12 @@ class DZS_PlanBuild : Managed
 	// the project file's text, written over several slices after the building blocks
 	ref DZS_JsonWriteSteps m_Text;
 	int m_TextFrames;
+	// work time per phase in ticks (100 ns): group writers, building blocks, project text
+	int m_TicksGroups;
+	int m_TicksBuild;
+	int m_TicksText;
+	// what the group writers worked out per object, taken by the building blocks (DZS_SpawnerFormat.s_Parts)
+	ref map<string, ref DZS_SpawnerParts> m_Parts = new map<string, ref DZS_SpawnerParts>();
 
 	// How far the plan is, 0 … 1: the groups through their formats, then the building blocks.
 	float Share()
@@ -3115,7 +3121,9 @@ class DZS_ProjectsPlugin : DZS_Plugin
 	{
 		DZS_Instance inst = b.m_Inst;
 		inst.SetView(b.m_Freeze);
+		DZS_SpawnerFormat.s_Parts = b.m_Parts;
 		bool done = StepPlanIn(b, ms);
+		DZS_SpawnerFormat.s_Parts = null;
 		inst.SetView(null);
 		if (done)
 			EndPlanFreeze(b);
@@ -3143,7 +3151,10 @@ class DZS_ProjectsPlugin : DZS_Plugin
 				return false;
 			if (b.m_Writer)
 			{
-				if (!b.m_Writer.Step(left))
+				int tw = TickCount(0);
+				bool wrote = b.m_Writer.Step(left);
+				b.m_TicksGroups += TickCount(0) - tw;
+				if (!wrote)
 					return false;
 				EndGroup(b);
 				continue;
@@ -3182,13 +3193,23 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		if (!b.m_Text)
 		{
 			float rest = ms - (TickCount(0) - t0) / 10000.0;
-			if (rest <= 0 || !b.m_Build.Step(rest))
+			if (rest <= 0)
+				return false;
+			int tb = TickCount(0);
+			bool built = b.m_Build.Step(rest);
+			b.m_TicksBuild += TickCount(0) - tb;
+			if (!built)
 				return false;
 			BeginProjectText(b);
 		}
 		b.m_TextFrames++;
 		float textLeft = ms - (TickCount(0) - t0) / 10000.0;
-		if (textLeft <= 0 || !b.m_Text.Step(textLeft))
+		if (textLeft <= 0)
+			return false;
+		int tt = TickCount(0);
+		bool written = b.m_Text.Step(textLeft);
+		b.m_TicksText += TickCount(0) - tt;
+		if (!written)
 			return false;
 		FinishPlan(b);
 		return true;
@@ -3267,6 +3288,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 	// The project file of a big project takes hundreds of milliseconds as one text, so it is written in slices too.
 	protected void BeginProjectText(DZS_PlanBuild b)
 	{
+		DZS_Log.Info("save plan: building blocks work ms: " + b.m_Build.Profile());
 		DZS_SavePlan plan = b.m_Plan;
 		plan.m_ProjectPart = b.m_ProjectPart;
 		plan.m_Blocks = b.m_Build.m_Root;
@@ -3278,7 +3300,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		DZS_Json shared = DZS_ProjectFile.ShareTop(plan.m_Blocks);
 		bool keepSlug = !plan.m_SaveAs && (m_Open.m_Folder.IndexOf("@") == 0 || m_Open.m_Provider == "shared");
 		DZS_Json root = DZS_ProjectFile.ComposeV2Root(shared, name, m_Open.m_MapKey, plan.m_Base, plan.m_ProjectPart, CameraView(), DZS_ProjectExtensions.Save(), keepSlug);
-		b.m_Text = new DZS_JsonWriteSteps(root, true, 5);
+		b.m_Text = new DZS_JsonWriteSteps(root, true, 5, true);
 	}
 
 	protected void FinishPlan(DZS_PlanBuild b)
@@ -3288,8 +3310,9 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		pf.m_Rel = DZS_ProjectFile.NAME;
 		pf.m_Chunks = b.m_Text.Result();
 		b.m_Text = null;
+		b.m_Parts = null;
 		plan.m_Files.Insert(pf);
-		DZS_Log.Info("save plan: project file written in " + b.m_TextFrames + " frames");
+		DZS_Log.Info("save plan: project file written in " + b.m_TextFrames + " frames; work ms: groups " + (b.m_TicksGroups / 10000) + ", blocks " + (b.m_TicksBuild / 10000) + ", text " + (b.m_TicksText / 10000) + ", " + DZS_Files.Length(pf.m_Chunks) + " bytes");
 	}
 
 	// The base chosen for the open project goes into its project file at once (a provider's project at its next save).

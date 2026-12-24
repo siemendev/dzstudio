@@ -15,7 +15,7 @@ class CfgMods
 	{
 		dir = "dzstudio";
 		name = "dzStudio";
-		version = "0.12.2";
+		version = "0.13.0";
 		type = "mod";
 		dependencies[] = {"Game", "World", "Mission"};
 		class defs

@@ -144,24 +144,38 @@ class DZS_ProjectV2
 		return j;
 	}
 
-	// One spawner object as its block element: the spawner format's own entry, its extensions recorded.
+	// One spawner object as its block element: the spawner format's values (from the save plan's group writer when it
+	// ran, DZS_SpawnerFormat.s_Parts), its extensions recorded.
 	static DZS_Json ObjectEntry(DZS_SpawnerFormat sf, DZS_Instance inst, string oid, DZS_Issues issues, float worldSize, string blockId, int index)
 	{
-		DZS_WriteResult res = new DZS_WriteResult();
-		string text = sf.Entry(inst, oid, issues, worldSize, res);
-		string err;
-		DZS_Json entry = DZS_Json.ParseText(text, err);
-		if (!entry || err != "")
-			return null;
+		DZS_SpawnerParts p;
+		if (DZS_SpawnerFormat.s_Parts && DZS_SpawnerFormat.s_Parts.Find(oid, p))
+			DZS_SpawnerFormat.s_Parts.Remove(oid);
+		else
+			p = sf.Parts(inst, oid, issues, worldSize, new DZS_WriteResult());
 		DZS_Json obj = DZS_Json.Obj();
-		CopyMember(entry, obj, "name");
-		CopyMember(entry, obj, "pos");
-		CopyMember(entry, obj, "ypr");
-		CopyMember(entry, obj, "scale");
-		CopyMember(entry, obj, "enableCEPersistency");
-		CopyMember(entry, obj, "customString");
+		obj.Set("name", DZS_Json.Str(p.m_Name));
+		obj.Set("pos", NumList(p.m_Pos));
+		obj.Set("ypr", NumList(p.m_Ypr));
+		obj.Set("scale", DZS_Json.Num(p.m_Scale));
+		obj.Set("enableCEPersistency", DZS_Json.Num(p.m_Persist));
+		obj.Set("customString", DZS_Json.Str(p.m_Custom));
 		DZS_EntityExts.AttachElement(obj, inst, blockId, "objects", index, oid, DZS_EntityExts.SLOT);
 		return obj;
+	}
+
+	// "x y z" as a list of numbers, each keeping its text
+	protected static DZS_Json NumList(string vec)
+	{
+		DZS_Json list = DZS_Json.Arr();
+		array<string> parts = new array<string>();
+		vec.Split(" ", parts);
+		foreach (string n : parts)
+		{
+			if (n != "")
+				list.Add(DZS_Json.Num(n));
+		}
+		return list;
 	}
 
 	// The block of a spawner group from its objects.
@@ -361,6 +375,11 @@ class DZS_ProjectBuild : DZS_Job
 	protected ref array<ref DZS_ProjectSection> m_Sections;
 	// what the open carried over unchanged (DZS_KeptBlocks), appended last
 	protected ref DZS_Json m_Kept;
+	// work time per phase in ticks (100 ns), for the save log
+	protected int m_TicksGroups;
+	protected int m_TicksLoot;
+	protected int m_TicksSections;
+	protected int m_TicksPrepare;
 
 	static DZS_ProjectBuild Make(DZS_Kernel kernel, DZS_Instance inst, string name, string mapKey, bool noLoot, bool ownFreeze)
 	{
@@ -426,7 +445,14 @@ class DZS_ProjectBuild : DZS_Job
 		m_Total += m_Types.Count() + m_LootObjs.Count();
 		m_Sections = DZS_ProjectSections.All();
 		m_Total += m_Sections.Count();
+		int tk = TickCount(0);
 		m_Kept = DZS_KeptBlocks.From(m_Inst);
+		m_TicksPrepare += TickCount(0) - tk;
+	}
+
+	string Profile()
+	{
+		return "objects " + (m_TicksGroups / 10000) + ", loot " + (m_TicksLoot / 10000) + ", layers and kept " + (m_TicksSections / 10000) + ", kept read " + (m_TicksPrepare / 10000);
 	}
 
 	override bool Step(float ms)
@@ -478,9 +504,12 @@ class DZS_ProjectBuild : DZS_Job
 		{
 			if (DZS_Job.Over(t0, ms))
 				return false;
+			int tp = TickCount(0);
 			if (m_Phase == GROUPS)
 			{
-				if (!StepGroups(t0, ms))
+				bool grouped = StepGroups(t0, ms);
+				m_TicksGroups += TickCount(0) - tp;
+				if (!grouped)
 					return false;
 				m_Phase = TYPES;
 				m_At = 0;
@@ -494,6 +523,7 @@ class DZS_ProjectBuild : DZS_Job
 					continue;
 				}
 				DZS_ProjectV2.LootType(m_Lp, m_Inst, m_Types[m_At], m_Blocks, m_Changes);
+				m_TicksLoot += TickCount(0) - tp;
 				m_At++;
 				m_Count++;
 			}
@@ -511,6 +541,7 @@ class DZS_ProjectBuild : DZS_Job
 					m_Rows++;
 					m_Blocks.Add(row);
 				}
+				m_TicksLoot += TickCount(0) - tp;
 				m_At++;
 				m_Count++;
 			}
@@ -520,10 +551,12 @@ class DZS_ProjectBuild : DZS_Job
 				{
 					DZS_KeptBlocks.AddTo(m_Kept, m_Root, m_KeepSlug);
 					m_Kept = null;
+					m_TicksSections += TickCount(0) - tp;
 					return true;
 				}
 				DZS_Json frag = m_Sections[m_At].Fragment(m_Inst);
 				DZS_ProjectV2.AddFragment(frag, m_Blocks, m_Changes);
+				m_TicksSections += TickCount(0) - tp;
 				m_At++;
 				m_Count++;
 			}
