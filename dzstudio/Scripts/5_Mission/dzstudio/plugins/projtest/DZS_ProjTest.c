@@ -323,6 +323,34 @@ class DZS_ProjTest : DZS_Plugin
 			Log("spawns " + spw.StatusLine());
 			return;
 		}
+		if (c == "pspawns")
+		{
+			// pspawns status | on | off | near | group KEY | move DX DZ | add KEY DX DZ | remove | removegroup KEY | rename KEY NAME
+			DZS_PSpawnsPlugin psp = DZS_PSpawnsPlugin.Cast(m_Kernel.GetPlugin("pspawns"));
+			if (a.Count() > 1 && a[1] == "on")
+				psp.SetOn(true);
+			else if (a.Count() > 1 && a[1] == "off")
+				psp.SetOn(false);
+			else if (a.Count() > 1 && a[1] == "near")
+				Log("pspawns near " + psp.SelectNearest());
+			else if (a.Count() > 2 && a[1] == "group")
+			{
+				psp.SetOpen(a[2], true);
+				psp.SelectGroup(a[2]);
+			}
+			else if (a.Count() > 3 && a[1] == "move")
+				Log("pspawns moved " + psp.TestMove(a[2].ToFloat(), a[3].ToFloat()));
+			else if (a.Count() > 4 && a[1] == "add")
+				Log("pspawns added " + psp.TestAdd(a[2], a[3].ToFloat(), a[4].ToFloat()));
+			else if (a.Count() > 1 && a[1] == "remove")
+				psp.RemoveSelected();
+			else if (a.Count() > 2 && a[1] == "removegroup")
+				psp.RemoveGroup(a[2]);
+			else if (a.Count() > 3 && a[1] == "rename")
+				Log("pspawns renamed " + psp.RenameGroup(a[2], a[3]));
+			Log("pspawns " + psp.StatusLine());
+			return;
+		}
 		if (c == "fly")
 		{
 			// fly X1 Z1 X2 Z2 HEIGHT SECONDS — the camera along a straight line HEIGHT m above the terrain, looking ahead

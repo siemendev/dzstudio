@@ -108,6 +108,7 @@ class DZS_LayerTake
 	static const string SPAWNS = "spawns";
 	static const string EFFECTS = "effects";
 	static const string TERR = "territories";
+	static const string PSPAWNS = "pspawns";
 
 	protected ref DZS_Json m_Blocks;
 	protected ref DZS_Json m_Changes;
@@ -137,6 +138,7 @@ class DZS_LayerTake
 		t.PutLayer(plugins, TERR, t.Territories());
 		t.PutLayer(plugins, SPAWNS, t.Spawns());
 		t.PutLayer(plugins, EFFECTS, t.Effects());
+		t.PutLayer(plugins, PSPAWNS, t.PlayerSpawns());
 	}
 
 	protected void PutLayer(DZS_Json plugins, string name, DZS_Json frag)
@@ -235,6 +237,76 @@ class DZS_LayerTake
 			cu.Insert(k);
 			DZS_Json cf = Pick(null, cu);
 			if (Holds(SPAWNS, cf, null))
+				Claim(frag, null, cu);
+		}
+		return frag;
+	}
+
+	protected DZS_Json PlayerSpawns()
+	{
+		DZS_Json frag = Frag();
+		map<string, ref DZS_Json> grpById = new map<string, ref DZS_Json>();
+		map<string, ref DZS_Json> grpByKey = new map<string, ref DZS_Json>();
+		for (int i = 0; i < m_Blocks.Count(); i++)
+		{
+			DZS_Json g = m_Blocks.At(i);
+			if (m_UsedB[i] || !g.IsObj() || g.GetStr("kind") != "playerSpawnGroup" || !DataOf(g) || !HasObj(g, "parent"))
+				continue;
+			array<int> one = new array<int>();
+			one.Insert(i);
+			DZS_Json gu = Pick(one, null);
+			if (!Holds(PSPAWNS, gu, null))
+				continue;
+			Claim(frag, one, null);
+			grpById.Set(g.GetStr("id"), gu.Get("blocks"));
+			grpByKey.Set(g.Get("parent").GetStr("section") + ":" + DataOf(g).GetStr("name"), gu.Get("blocks"));
+		}
+		for (int p = 0; p < m_Blocks.Count(); p++)
+		{
+			DZS_Json pos = m_Blocks.At(p);
+			string kind = pos.GetStr("kind");
+			if (m_UsedB[p] || !pos.IsObj() || (kind != "playerSpawnPosition" && kind != "playerSpawnLoose") || !DataOf(pos))
+				continue;
+			DZS_Json par = pos.Get("parent");
+			DZS_Json context = null;
+			if (par && par.IsStr())
+			{
+				context = grpById.Get(par.m_Str);
+				if (!context)
+					continue;
+			}
+			else if (par && par.IsObj())
+				context = grpByKey.Get(par.GetStr("section") + ":" + par.GetStr("group"));
+			else
+				continue;
+			array<int> pone = new array<int>();
+			pone.Insert(p);
+			DZS_Json pu = Pick(pone, null);
+			if (Holds(PSPAWNS, pu, context))
+				Claim(frag, pone, null);
+		}
+		for (int k = 0; k < m_Changes.Count(); k++)
+		{
+			DZS_Json c = m_Changes.At(k);
+			if (m_UsedC[k] || !c.IsObj() || !Keyed(c))
+				continue;
+			string blk = c.GetStr("block");
+			if (blk == "playerSpawnGroup")
+			{
+				if (c.GetStr("op") != "remove")
+					continue;
+			}
+			else if (blk == "playerSpawnPosition" || blk == "playerSpawnLoose")
+			{
+				if (c.GetStr("op") != "remove" && (c.GetStr("field") != "pos" || !c.Get("to") || !c.Get("to").IsObj()))
+					continue;
+			}
+			else
+				continue;
+			array<int> cu = new array<int>();
+			cu.Insert(k);
+			DZS_Json cf = Pick(null, cu);
+			if (Holds(PSPAWNS, cf, null))
 				Claim(frag, null, cu);
 		}
 		return frag;
@@ -412,6 +484,11 @@ class DZS_LayerTake
 		{
 			DZS_EffectsModel.Read(s, input);
 			built = DZS_EffectsModel.Build(s);
+		}
+		else if (layer == PSPAWNS)
+		{
+			DZS_PSpawnsModel.Read(s, input);
+			built = DZS_PSpawnsModel.Build(s);
 		}
 		else
 		{
