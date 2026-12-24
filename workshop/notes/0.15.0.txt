@@ -1,0 +1,7 @@
+- New layer Player spawns (key 5): a survivor stands at every player spawn point of the map, as the cars stand at the vehicle spawns. Drag a figure to move its spawn point, press Del to remove a point or a whole group, add points to a group or start a new group from the list on the left, and rename your own groups. Fresh spawns, server hops and travel each have their own groups.
+- The figures also stand in the other layers; switch them off under View › Player spawns in every layer.
+
+0.14.1
+
+- Saving a large project is about four times faster again: the editor remembers what it worked out for every object and only checks, builds and writes the objects that changed since the last save. A dzbot project with 7,800 objects now saves in well under a second after the first save.
+- Saving no longer makes the game stutter for a moment: the last single frame that took about 0.2 seconds is gone.
