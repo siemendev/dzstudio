@@ -15,6 +15,9 @@ class DZS_Json : Managed
 	ref array<ref DZS_Json> m_Items;
 	ref array<string> m_Keys;
 	ref map<string, ref DZS_Json> m_Map;
+	// the value written on one line, kept by DZS_JsonWriteSteps for a value it writes again unchanged; Set and Add
+	// drop it (a value whose children are changed in place must not be given one)
+	string m_Line;
 
 	static DZS_Json Obj()
 	{
@@ -75,6 +78,7 @@ class DZS_Json : Managed
 
 	DZS_Json Set(string key, DZS_Json v)
 	{
+		m_Line = "";
 		if (!m_Map.Contains(key))
 			m_Keys.Insert(key);
 		m_Map.Set(key, v);
@@ -137,6 +141,7 @@ class DZS_Json : Managed
 
 	DZS_Json Add(DZS_Json v)
 	{
+		m_Line = "";
 		m_Items.Insert(v);
 		return this;
 	}
@@ -192,6 +197,11 @@ class DZS_Json : Managed
 
 	void Write(DZS_TextWriter w, bool pretty, int depth)
 	{
+		if (!pretty && m_Line != "")
+		{
+			w.Append(m_Line);
+			return;
+		}
 		if (m_Type == NUL)
 			w.Append("null");
 		else if (m_Type == BOOL)
@@ -613,6 +623,16 @@ class DZS_JsonWriteSteps : Managed
 		int depth = m_Open.Count() + m_Base;
 		if (depth >= m_Deep || v.Count() == 0 || (v.m_Type != DZS_Json.ARR && v.m_Type != DZS_Json.OBJ))
 		{
+			if (m_OneLine && depth >= m_Deep && v.m_Line == "" && (v.m_Type == DZS_Json.OBJ || v.m_Type == DZS_Json.ARR))
+			{
+				DZS_TextWriter one = new DZS_TextWriter(1000000);
+				v.Write(one, false, depth);
+				array<string> parts = one.Finish();
+				string line = "";
+				foreach (string part : parts)
+					line += part;
+				v.m_Line = line;
+			}
 			v.Write(m_W, m_Pretty && !(m_OneLine && depth >= m_Deep), depth);
 			return;
 		}

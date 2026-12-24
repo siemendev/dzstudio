@@ -1,0 +1,2 @@
+- Saving a large project is about four times faster again: the editor remembers what it worked out for every object and only checks, builds and writes the objects that changed since the last save. A dzbot project with 7,800 objects now saves in well under a second after the first save.
+- Saving no longer makes the game stutter for a moment: the last single frame that took about 0.2 seconds is gone.

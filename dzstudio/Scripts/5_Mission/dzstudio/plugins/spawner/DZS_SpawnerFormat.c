@@ -658,9 +658,14 @@ class DZS_SpawnerFormat : DZS_Format
 	// The entry of one object in a spawner file, as text.
 	string Entry(DZS_Instance inst, string id, DZS_Issues issues, float worldSize, DZS_WriteResult res)
 	{
-		DZS_SpawnerParts p = Parts(inst, id, issues, worldSize, res);
+		DZS_SpawnerParts p;
 		if (s_Parts)
+		{
+			p = CachedParts(inst, id, issues, worldSize, res);
 			s_Parts.Set(id, p);
+		}
+		else
+			p = Parts(inst, id, issues, worldSize, res);
 		string s = "        {\n";
 		s += "            \"name\": " + DZS_TextForm.Str(p.m_Name) + ",\n";
 		s += "            \"pos\": [" + Commas(p.m_Pos) + "],\n";
@@ -680,6 +685,73 @@ class DZS_SpawnerFormat : DZS_Format
 	// While a save plan runs, the parts each group writer worked out per object id, so the project build takes them
 	// instead of checking every object a second time (DZS_ProjectV2.ObjectEntry).
 	static ref map<string, ref DZS_SpawnerParts> s_Parts;
+
+	// What the save plans worked out per object of the shown project, by everything that goes into it: an object whose
+	// values, read companion and extensions are as before is not checked, built or written again. Its building-block
+	// entry (m_Obj) is kept with its text, so an unchanged object costs a lookup.
+	protected static ref map<string, ref DZS_SpawnerCached> s_Cache;
+	protected static DZS_Instance s_CacheInst;
+	protected static float s_CacheWorld;
+	static int s_CacheHits;
+	static int s_CacheMisses;
+
+	static string CacheKey(DZS_Instance inst, string id)
+	{
+		string name, pos, ypr, scale, persist, custom, read;
+		inst.GetField(id, DZS_Obj.NAME, name);
+		inst.GetField(id, DZS_Obj.POS, pos);
+		inst.GetField(id, DZS_Obj.YPR, ypr);
+		inst.GetField(id, DZS_Obj.SCALE, scale);
+		inst.GetField(id, DZS_Obj.PERSIST, persist);
+		inst.GetField(id, DZS_Obj.CUSTOM, custom);
+		int ver;
+		inst.GetCompanion(id, READ_TYPE, ver, read);
+		return name + "\n" + pos + "\n" + ypr + "\n" + scale + "\n" + persist + "\n" + custom + "\n" + read + "\n" + DZS_EntityExts.ElementText(inst, id);
+	}
+
+	static DZS_SpawnerCached CachedOf(string id)
+	{
+		if (!s_Cache)
+			return null;
+		return s_Cache.Get(id);
+	}
+
+	protected DZS_SpawnerParts CachedParts(DZS_Instance inst, string id, DZS_Issues issues, float worldSize, DZS_WriteResult res)
+	{
+		if (!s_Cache || s_CacheInst != inst || s_CacheWorld != worldSize)
+		{
+			s_Cache = new map<string, ref DZS_SpawnerCached>();
+			s_CacheInst = inst;
+			s_CacheWorld = worldSize;
+		}
+		string key = CacheKey(inst, id);
+		DZS_SpawnerCached c = s_Cache.Get(id);
+		if (c && c.m_Key == key)
+		{
+			s_CacheHits++;
+			foreach (DZS_Issue i : c.m_Issues)
+				issues.m_Items.Insert(i);
+			res.m_Names.Insert(c.m_Parts.m_Name);
+			res.m_FileX.Insert(c.m_X);
+			res.m_FileY.Insert(c.m_Y);
+			res.m_FileZ.Insert(c.m_Z);
+			return c.m_Parts;
+		}
+		s_CacheMisses++;
+		int before = issues.Total();
+		int at = res.m_FileX.Count();
+		DZS_SpawnerParts p = Parts(inst, id, issues, worldSize, res);
+		c = new DZS_SpawnerCached();
+		c.m_Key = key;
+		c.m_Parts = p;
+		for (int k = before; k < issues.Total(); k++)
+			c.m_Issues.Insert(issues.m_Items[k]);
+		c.m_X = res.m_FileX[at];
+		c.m_Y = res.m_FileY[at];
+		c.m_Z = res.m_FileZ[at];
+		s_Cache.Set(id, c);
+		return p;
+	}
 
 	// The values of one object as a spawner file holds them, its issues added and its file position recorded in res.
 	DZS_SpawnerParts Parts(DZS_Instance inst, string id, DZS_Issues issues, float worldSize, DZS_WriteResult res)
@@ -926,6 +998,19 @@ class DZS_SpawnerReader : DZS_FormatReader
 }
 
 // Objects written in slices; ids are taken at the start (the caller reads the state as it was then).
+// What a save plan worked out for one object (DZS_SpawnerFormat.s_Cache).
+class DZS_SpawnerCached : Managed
+{
+	string m_Key;
+	ref DZS_SpawnerParts m_Parts;
+	ref array<ref DZS_Issue> m_Issues = new array<ref DZS_Issue>();
+	float m_X;
+	float m_Y;
+	float m_Z;
+	// its building-block entry as the last save built it (null until a build took it)
+	ref DZS_Json m_Obj;
+}
+
 // One object's values in a spawner file: numbers as their text, members the editor does not know as raw JSON pairs.
 class DZS_SpawnerParts : Managed
 {

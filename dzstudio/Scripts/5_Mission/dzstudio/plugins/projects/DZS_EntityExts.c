@@ -547,6 +547,12 @@ class DZS_EntityExts
 
 	// ---- reading and writing the model ----
 
+	// The extensions text of an element's own slot, edits not committed yet included (a save's cache key).
+	static string ElementText(DZS_Instance inst, string elem)
+	{
+		return Raw(inst, elem, SLOT);
+	}
+
 	// A field's text, edits not committed yet included.
 	protected static string Raw(DZS_Instance inst, string elem, string slot)
 	{

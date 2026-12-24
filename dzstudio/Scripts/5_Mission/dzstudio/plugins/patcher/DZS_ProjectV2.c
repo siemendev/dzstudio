@@ -153,6 +153,13 @@ class DZS_ProjectV2
 			DZS_SpawnerFormat.s_Parts.Remove(oid);
 		else
 			p = sf.Parts(inst, oid, issues, worldSize, new DZS_WriteResult());
+		DZS_SpawnerCached cached = DZS_SpawnerFormat.CachedOf(oid);
+		if (cached && cached.m_Parts == p && cached.m_Obj)
+		{
+			// the same parts as the last save: its entry, extensions recorded again for this build's index
+			DZS_EntityExts.AttachElement(cached.m_Obj, inst, blockId, "objects", index, oid, DZS_EntityExts.SLOT);
+			return cached.m_Obj;
+		}
 		DZS_Json obj = DZS_Json.Obj();
 		obj.Set("name", DZS_Json.Str(p.m_Name));
 		obj.Set("pos", NumList(p.m_Pos));
@@ -161,6 +168,8 @@ class DZS_ProjectV2
 		obj.Set("enableCEPersistency", DZS_Json.Num(p.m_Persist));
 		obj.Set("customString", DZS_Json.Str(p.m_Custom));
 		DZS_EntityExts.AttachElement(obj, inst, blockId, "objects", index, oid, DZS_EntityExts.SLOT);
+		if (cached && cached.m_Parts == p)
+			cached.m_Obj = obj;
 		return obj;
 	}
 

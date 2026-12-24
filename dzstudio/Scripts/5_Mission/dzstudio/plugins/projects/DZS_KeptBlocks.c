@@ -127,12 +127,20 @@ class DZS_KeptBlocks
 		string text = DZS_ProjectSections.Stored(entries, NAME);
 		if (text == "")
 			return null;
+		// the same text every save of a session: read once (callers only read the tree and take its entries over)
+		if (text == s_Text && s_Tree)
+			return s_Tree;
 		string err;
 		DZS_Json kept = DZS_Json.ParseText(text, err);
 		if (!kept || !kept.IsObj())
 			return null;
+		s_Text = text;
+		s_Tree = kept;
 		return kept;
 	}
+
+	protected static string s_Text;
+	protected static ref DZS_Json s_Tree;
 
 	// The kept blocks ('list' "blocks") or changes ("changes") of a kind, of entries From read; the layers show them
 	// read-only.

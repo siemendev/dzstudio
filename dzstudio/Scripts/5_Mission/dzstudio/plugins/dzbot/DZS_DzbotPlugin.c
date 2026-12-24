@@ -2197,7 +2197,13 @@ class DZS_DzbotPlugin : DZS_Plugin
 			while (sv.m_SumAt < sv.m_Files.Count())
 			{
 				DZS_SaveFile sf = sv.m_Files[sv.m_SumAt];
-				if (!sf.m_Delete && sf.m_Chunks)
+				if (!sv.m_Upload && !sf.m_Delete && sf.m_Chunks)
+				{
+					// the mirror of a dzbot project is never checked for changes from outside (only local folders
+					// are): its remembered checksum only has to name the file, so the whole text is not read for it
+					sf.m_Sum = "dzbot:" + DZS_Files.Length(sf.m_Chunks);
+				}
+				else if (!sf.m_Delete && sf.m_Chunks)
 				{
 					if (!sv.m_Sum)
 						sv.m_Sum = new DZS_FileSum();

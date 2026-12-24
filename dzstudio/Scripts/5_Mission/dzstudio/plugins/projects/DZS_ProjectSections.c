@@ -41,10 +41,16 @@ class DZS_ProjectSections
 	// The companion's entries ([name, key text, value text] each) with every registered section's current text.
 	static string Merge(DZS_Instance inst, string entries)
 	{
-		string err;
-		DZS_Json list = DZS_Json.ParseText(entries, err);
-		if (!list || !list.IsArr())
-			list = DZS_Json.Arr();
+		DZS_Json list = s_MergeList;
+		if (entries != s_MergeEntries || !list)
+		{
+			string err;
+			list = DZS_Json.ParseText(entries, err);
+			if (!list || !list.IsArr())
+				list = DZS_Json.Arr();
+			s_MergeEntries = entries;
+			s_MergeList = list;
+		}
 		// what the open carried over is taken from the file's blocks anew at every open, never from this part
 		DZS_Json rest = DZS_Json.Arr();
 		for (int r = 0; r < list.Count(); r++)
@@ -81,6 +87,10 @@ class DZS_ProjectSections
 		array<string> chunks = list.ToChunks();
 		return DZS_SpawnerFormat.Join(chunks);
 	}
+
+	// the entries last merged, read once (Merge builds new lists from its items and never changes them)
+	protected static string s_MergeEntries;
+	protected static ref DZS_Json s_MergeList;
 
 	// the entries last read by Stored and their texts by section name: the layers and the kept blocks each ask for
 	// their part of the same entries when a project opens

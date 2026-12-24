@@ -216,8 +216,10 @@ class DZS_DzbotPatch
 	// The same value written the same way: types, number texts, members in order.
 	static bool Equal(DZS_Json a, DZS_Json b)
 	{
+		if (a == b)
+			return true;
 		if (!a || !b)
-			return a == b;
+			return false;
 		if (a.m_Type != b.m_Type)
 			return false;
 		if (a.m_Type == DZS_Json.ARR)

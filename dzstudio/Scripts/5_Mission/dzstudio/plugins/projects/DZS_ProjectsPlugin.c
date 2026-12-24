@@ -3319,7 +3319,9 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		b.m_Text = null;
 		b.m_Parts = null;
 		plan.m_Files.Insert(pf);
-		DZS_Log.Info("save plan: project file written in " + b.m_TextFrames + " frames; work ms: groups " + (b.m_TicksGroups / 10000) + ", blocks " + (b.m_TicksBuild / 10000) + ", text " + (b.m_TicksText / 10000) + ", " + DZS_Files.Length(pf.m_Chunks) + " bytes");
+		DZS_Log.Info("save plan: project file written in " + b.m_TextFrames + " frames; work ms: groups " + (b.m_TicksGroups / 10000) + ", blocks " + (b.m_TicksBuild / 10000) + ", text " + (b.m_TicksText / 10000) + ", " + DZS_Files.Length(pf.m_Chunks) + " bytes; objects as before " + DZS_SpawnerFormat.s_CacheHits + ", checked anew " + DZS_SpawnerFormat.s_CacheMisses);
+		DZS_SpawnerFormat.s_CacheHits = 0;
+		DZS_SpawnerFormat.s_CacheMisses = 0;
 	}
 
 	// The base chosen for the open project goes into its project file at once (a provider's project at its next save).
