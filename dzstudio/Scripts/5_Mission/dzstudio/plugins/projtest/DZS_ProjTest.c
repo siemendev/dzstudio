@@ -323,7 +323,7 @@ class DZS_ProjTest : DZS_Plugin
 		}
 		if (c == "provlist")
 		{
-			// provlist FOLDER — the provider of FOLDER (e.g. @dzbot-mod-1) fetches its project list
+			// provlist FOLDER — the provider of FOLDER (a provider folder starts with @) fetches its project list
 			DZS_StoreProvider listProv = pp0.ProviderOf(a[1]);
 			if (listProv)
 				listProv.RefreshRows();
