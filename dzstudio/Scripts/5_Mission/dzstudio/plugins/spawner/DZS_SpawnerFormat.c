@@ -521,11 +521,20 @@ class DZS_SpawnerFormat : DZS_Format
 		if (name.Length() > MAX_TEXT || custom.Length() > MAX_TEXT)
 			issues.Add(DZS_Issue.WARNING, "Text über 1023 Byte — der Server schneidet ihn ab", "Text over 1023 bytes — the server cuts it", what);
 		bool outside = worldSize > 0 && (px < 0 || pz < 0 || px > worldSize || pz > worldSize);
+		// the values as read, as text: also what the object holds unless a model path moved its origin
+		string readPos = DZS_Obj.Vec(px, py, pz);
+		string readYpr = DZS_Obj.Vec(yy, yp, yr);
+		string heldPos = readPos;
+		if (ox != px || oy != py || oz != pz)
+			heldPos = DZS_Obj.Vec(ox, oy, oz);
+		string heldYpr = readYpr;
+		if (dy != yy || dp != yp || dr != yr)
+			heldYpr = DZS_Obj.Vec(dy, dp, dr);
 		DZS_ElementData d = new DZS_ElementData();
 		d.m_Kind = DZS_KIND_OBJECT;
 		d.m_Fields.Set(DZS_Obj.NAME, name);
-		d.m_Fields.Set(DZS_Obj.POS, DZS_Obj.Vec(ox, oy, oz));
-		d.m_Fields.Set(DZS_Obj.YPR, DZS_Obj.Vec(dy, dp, dr));
+		d.m_Fields.Set(DZS_Obj.POS, heldPos);
+		d.m_Fields.Set(DZS_Obj.YPR, heldYpr);
 		d.m_Fields.Set(DZS_Obj.SCALE, DZS_Obj.Num(scale));
 		d.m_Fields.Set(DZS_Obj.PERSIST, persist);
 		d.m_Fields.Set(DZS_Obj.CUSTOM, custom);
@@ -537,8 +546,8 @@ class DZS_SpawnerFormat : DZS_Format
 		DZS_Json comp = DZS_Json.Obj();
 		DZS_Json t448 = Snapshot(d);
 		comp.Set("f", t448);
-		comp.Set("p", DZS_Json.Str(DZS_Obj.Vec(px, py, pz)));
-		comp.Set("y", DZS_Json.Str(DZS_Obj.Vec(yy, yp, yr)));
+		comp.Set("p", DZS_Json.Str(readPos));
+		comp.Set("y", DZS_Json.Str(readYpr));
 		comp.Set("ph", DZS_Json.Boolean(placeholder));
 		comp.Set("u", unknown);
 		comp.Set("w", warns);
@@ -848,6 +857,9 @@ class DZS_SpawnerReader : DZS_FormatReader
 	protected int m_Outside;
 	protected float m_WorldSize;
 	protected bool m_Done;
+	// work in ticks (100 ns), for the log
+	protected int m_TicksParse;
+	protected int m_TicksObjects;
 
 	void DZS_SpawnerReader(DZS_SpawnerFormat f, array<string> chunks)
 	{
@@ -875,7 +887,9 @@ class DZS_SpawnerReader : DZS_FormatReader
 		int t0 = TickCount(0);
 		if (!m_Doc)
 		{
-			if (!m_Parse.Step(ms))
+			bool parsed = m_Parse.Step(ms);
+			m_TicksParse += TickCount(0) - t0;
+			if (!parsed)
 				return false;
 			m_Doc = m_Parse.Result();
 			m_Objs = m_Format.ReadHead(m_Doc, m_Result);
@@ -887,6 +901,7 @@ class DZS_SpawnerReader : DZS_FormatReader
 			if (DZS_Job.Over(t0, ms))
 				return false;
 		}
+		int to = TickCount(0);
 		while (m_Next < m_Objs.Count())
 		{
 			if (!m_Format.ReadOne(m_Doc, m_Objs, m_Next, m_WorldSize, m_Result, m_Outside))
@@ -896,8 +911,14 @@ class DZS_SpawnerReader : DZS_FormatReader
 			}
 			m_Next++;
 			if ((m_Next & 7) == 0 && DZS_Job.Over(t0, ms))
+			{
+				m_TicksObjects += TickCount(0) - to;
 				return false;
+			}
 		}
+		m_TicksObjects += TickCount(0) - to;
+		if (m_Objs.Count() > 1000)
+			DZS_Log.Info("spawner read: " + m_Objs.Count() + " objects, work ms: parse " + (m_TicksParse / 10000) + ", objects " + (m_TicksObjects / 10000));
 		m_Format.ReadTail(m_Result, m_Outside);
 		m_Done = true;
 		return true;

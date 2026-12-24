@@ -227,6 +227,40 @@ class DZS_SrcDoc : Managed
 		return Slice(n.m_Start, n.m_End);
 	}
 
+	// The source bytes between two offsets appended as pieces (no single string of the whole range).
+	void AppendSlice(array<string> outChunks, int start, int end)
+	{
+		if (end <= start)
+			return;
+		int ci = FindChunk(start);
+		int pos = start;
+		while (pos < end && ci < m_Chunks.Count())
+		{
+			int cs = m_Starts[ci];
+			string c = m_Chunks[ci];
+			int from = pos - cs;
+			int to = Math.Min(c.Length(), end - cs);
+			if (to > from)
+			{
+				if (from == 0 && to == c.Length())
+					outChunks.Insert(c);
+				else
+					outChunks.Insert(DZS_Utf8.Part(c, from, to - from));
+			}
+			pos = cs + c.Length();
+			ci++;
+		}
+	}
+
+	// Length of the source in bytes.
+	int Size()
+	{
+		int last = m_Chunks.Count() - 1;
+		if (last < 0)
+			return 0;
+		return m_Starts[last] + m_Chunks[last].Length();
+	}
+
 	protected int FindChunk(int offset)
 	{
 		int lo = 0;
@@ -359,20 +393,17 @@ class DZS_SrcJson
 		return b;
 	}
 
+	// Lines are not counted while reading: Fail works out line and column from the offset.
 	protected void Skip(int n)
 	{
-		for (int i = 0; i < n; i++)
+		while (n > 0 && !AtEnd())
 		{
-			if (AtEnd())
-				return;
-			int b = Byte();
-			m_Pos++;
-			m_Offset++;
-			if (b == 10)
-			{
-				m_Line++;
-				m_LineStart = m_Offset;
-			}
+			int take = m_CurLen - m_Pos;
+			if (take > n)
+				take = n;
+			m_Pos += take;
+			m_Offset += take;
+			n -= take;
 			if (m_Pos >= m_CurLen)
 			{
 				m_Ci++;
@@ -387,16 +418,10 @@ class DZS_SrcJson
 		if (m_Error != "")
 			return;
 		m_Error = msg;
-		m_ErrLine = m_Line;
 		m_ErrOffset = m_Offset;
-		m_ErrCol = 1;
-		// column in characters from the line start
-		int off = m_LineStart;
-		int ci = 0;
-		while (ci < m_Chunks.Count() - 1 && m_Chunks[ci].Length() <= 0)
-			ci++;
+		// line, and column in characters from the line start (m_LineStart: where line 1 starts, after a BOM)
+		int line = 1;
 		int col = 1;
-		int pos = off;
 		int base = 0;
 		for (int k = 0; k < m_Chunks.Count(); k++)
 		{
@@ -407,20 +432,24 @@ class DZS_SrcJson
 				int at = base + i;
 				if (at >= m_Offset)
 				{
+					m_ErrLine = line;
 					m_ErrCol = col;
 					return;
 				}
-				if (at >= off)
+				int b = c.Get(i).ToAscii();
+				if (b < 0)
+					b += 256;
+				if (b == 10)
 				{
-					int b = c.Get(i).ToAscii();
-					if (b < 0)
-						b += 256;
-					if (b < 128 || b >= 192)
-						col++;
+					line++;
+					col = 1;
 				}
+				else if (at >= m_LineStart && (b < 128 || b >= 192))
+					col++;
 			}
 			base += len;
 		}
+		m_ErrLine = line;
 		m_ErrCol = col;
 	}
 
@@ -428,10 +457,17 @@ class DZS_SrcJson
 	{
 		while (!AtEnd())
 		{
-			int b = Byte();
-			if (b == 32 || b == 9 || b == 10 || b == 13)
-				Skip(1);
-			else
+			int i = m_Pos;
+			while (i < m_CurLen)
+			{
+				int b = m_Cur.Get(i).ToAscii();
+				if (b != 32 && b != 9 && b != 10 && b != 13)
+					break;
+				i++;
+			}
+			bool chunkEnd = i >= m_CurLen;
+			Skip(i - m_Pos);
+			if (!chunkEnd)
 				return;
 		}
 	}
@@ -603,12 +639,22 @@ class DZS_SrcJson
 		bool any = false;
 		while (!AtEnd())
 		{
-			int b = Byte();
-			if (b < 48 || b > 57)
+			int i = m_Pos;
+			while (i < m_CurLen)
+			{
+				int b = m_Cur.Get(i).ToAscii();
+				if (b < 48 || b > 57)
+					break;
+				i++;
+			}
+			if (i == m_Pos)
 				break;
-			s += m_Cur.Get(m_Pos);
-			Skip(1);
+			s += m_Cur.Substring(m_Pos, i - m_Pos);
 			any = true;
+			bool chunkEnd = i >= m_CurLen;
+			Skip(i - m_Pos);
+			if (!chunkEnd)
+				break;
 		}
 		return any;
 	}

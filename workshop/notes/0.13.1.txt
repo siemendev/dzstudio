@@ -1,0 +1,3 @@
+- Opening a large dzbot project is about twice as fast: a project with 7,800 objects went from about 35 to about 16 seconds between the download and the open project.
+- A project file received from dzbot or a shared session is no longer written back in the old, three times larger layout before it opens; only its name, map and the editor's settings are written anew.
+- Reading project files is about twice as fast in general.

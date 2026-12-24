@@ -185,6 +185,34 @@ class DZS_ProjTest : DZS_Plugin
 		GetGame().ObjectDelete(o);
 	}
 
+	// FNV-1a over every node: type, span, key span, text, recursively (srcjson)
+	protected static void SrcFingerprint(DZS_SrcNode n, inout int count, inout int h)
+	{
+		count++;
+		string line = n.m_Type.ToString() + ":" + n.m_Start + "-" + n.m_End + ":" + n.m_KeyStart + "-" + n.m_KeyEnd + ":" + n.m_Str + ":" + n.m_Bool;
+		for (int i = 0; i < line.Length(); i++)
+		{
+			h = h ^ line.Get(i).ToAscii();
+			h = h * 16777619;
+		}
+		if (n.m_Keys)
+		{
+			foreach (string k : n.m_Keys)
+			{
+				for (int j = 0; j < k.Length(); j++)
+				{
+					h = h ^ k.Get(j).ToAscii();
+					h = h * 16777619;
+				}
+			}
+		}
+		if (n.m_Items)
+		{
+			foreach (DZS_SrcNode child : n.m_Items)
+				SrcFingerprint(child, count, h);
+		}
+	}
+
 	protected void Log(string s)
 	{
 		DZS_Log.Info("projtest " + s);
@@ -328,6 +356,40 @@ class DZS_ProjTest : DZS_Plugin
 			if (listProv)
 				listProv.RefreshRows();
 			Log("provlist " + a[1] + " provider " + (listProv != null));
+			return;
+		}
+		if (c == "srcjson")
+		{
+			// srcjson FILE — reads FILE with DZS_SrcJson (time, node count, a fingerprint of every node's type, span
+			// and text) and a set of broken texts (error, line, column): the same output before and after a reader change
+			array<string> sjChunks = DZS_Files.Read(a[1]);
+			int sjT0 = TickCount(0);
+			DZS_SrcDoc sjDoc = DZS_SrcJson.Parse(sjChunks);
+			int sjMs = (TickCount(0) - sjT0) / 10000;
+			int sjNodes = 0;
+			int sjSum = -2128831035;
+			if (sjDoc.m_Root)
+				SrcFingerprint(sjDoc.m_Root, sjNodes, sjSum);
+			Log("srcjson " + a[1] + " in " + sjMs + " ms, error '" + sjDoc.m_Error + "', nodes " + sjNodes + ", fingerprint " + sjSum);
+			array<string> sjBad = {"{\n  \"a\": 01\n}", "[\"x\ny\"]", "{\n\"a\": tru}", "[1,2,]", "{\"a\":1} x", "[\"\\q\"]", "[1.]", "[-]", "{\"k\" 1}", "[1e]", "  \n\n   [1, 2,\n    3", "{\"ü\": \"ä\", \"b\": 1x}"};
+			foreach (string sjText : sjBad)
+			{
+				array<string> sjOne = {sjText};
+				DZS_SrcDoc sjD = DZS_SrcJson.Parse(sjOne);
+				Log("srcjson bad: " + sjD.m_Error + " line " + sjD.m_Line + " col " + sjD.m_Col);
+			}
+			return;
+		}
+		if (c == "rewrite")
+		{
+			// rewrite IN OUT NAME MAP — DZS_ProjectFile.RewriteV2 of IN (slug kept) written to OUT, with its time
+			array<string> rwIn = DZS_Files.Read(a[1]);
+			int rwT0 = TickCount(0);
+			array<string> rwOut = DZS_ProjectFile.RewriteV2(rwIn, a[3], a[4], "{\"camera\":[1,2,3]}", "", true);
+			int rwMs = (TickCount(0) - rwT0) / 10000;
+			if (rwOut)
+				DZS_Files.Write(a[2], rwOut);
+			Log("rewrite " + a[1] + " in " + rwMs + " ms, written " + (rwOut != null));
 			return;
 		}
 		if (c == "provopen")

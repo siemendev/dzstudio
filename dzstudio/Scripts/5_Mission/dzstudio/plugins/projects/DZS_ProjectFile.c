@@ -481,7 +481,11 @@ class DZS_ProjectFile
 	{
 		if (!chunks)
 			return false;
-		DZS_SrcDoc doc = DZS_SrcJson.Parse(chunks);
+		return IsV2Doc(DZS_SrcJson.Parse(chunks));
+	}
+
+	static bool IsV2Doc(DZS_SrcDoc doc)
+	{
 		if (!doc.m_Root || !doc.m_Root.IsObj())
 			return false;
 		DZS_SrcNode fmt = doc.m_Root.Get("format");
@@ -1011,13 +1015,77 @@ class DZS_ProjectFile
 	}
 
 	// A version 2 file with another name (and slug), map, base or view ("" keeps each); null when it is not version 2.
-	// keepSlug: a slug the file has stays (a project received from a provider), else a name sets it.
+	// keepSlug: a slug the file has stays (a project received from a provider), else a name sets it. Only `slug`, `map`
+	// and `extensions` are written anew; every other byte stays as it is (a large file keeps its layout and is not
+	// written again value by value). A file without one of the three is written whole.
 	static array<string> RewriteV2(array<string> chunks, string name, string mapKey, string viewPart, string base = "", bool keepSlug = false)
 	{
-		if (!IsV2(chunks))
+		if (!chunks)
 			return null;
 		DZS_SrcDoc doc = DZS_SrcJson.Parse(chunks);
-		DZS_Json root = doc.m_Root.ToJson();
+		if (!IsV2Doc(doc))
+			return null;
+		DZS_SrcNode root = doc.m_Root;
+		DZS_SrcNode slugNode = root.Get("slug");
+		DZS_SrcNode mapNode = root.Get("map");
+		DZS_SrcNode extNode = root.Get("extensions");
+		if (!slugNode || !mapNode || !extNode || !extNode.IsObj() || HasDuplicate(root, "slug") || HasDuplicate(root, "map") || HasDuplicate(root, "extensions"))
+		{
+			DZS_Json whole = root.ToJson();
+			ApplyV2(whole, name, mapKey, viewPart, base, keepSlug);
+			return Text(whole);
+		}
+		DZS_Json part = DZS_Json.Obj();
+		part.Set("slug", slugNode.ToJson());
+		part.Set("map", mapNode.ToJson());
+		part.Set("extensions", extNode.ToJson());
+		ApplyV2(part, name, mapKey, viewPart, base, keepSlug);
+		map<int, DZS_SrcNode> byStart = new map<int, DZS_SrcNode>();
+		map<int, string> texts = new map<int, string>();
+		array<int> starts = new array<int>();
+		array<string> replaced = {"slug", "map", "extensions"};
+		foreach (string key : replaced)
+		{
+			DZS_SrcNode n = root.Get(key);
+			DZS_TextWriter w = new DZS_TextWriter();
+			DZS_TextForm.Value(w, part.Get(key), 1);
+			array<string> written = w.Finish();
+			string text = "";
+			foreach (string piece : written)
+				text += piece;
+			byStart.Set(n.m_Start, n);
+			texts.Set(n.m_Start, text);
+			starts.Insert(n.m_Start);
+		}
+		starts.Sort();
+		array<string> result = new array<string>();
+		int at = 0;
+		foreach (int start : starts)
+		{
+			DZS_SrcNode node = byStart.Get(start);
+			doc.AppendSlice(result, at, node.m_Start);
+			result.Insert(texts.Get(start));
+			at = node.m_End;
+		}
+		doc.AppendSlice(result, at, doc.Size());
+		return result;
+	}
+
+	protected static bool HasDuplicate(DZS_SrcNode obj, string key)
+	{
+		int seen = 0;
+		foreach (string k : obj.m_Keys)
+		{
+			if (k == key)
+				seen++;
+		}
+		return seen > 1;
+	}
+
+	// Name, slug, map, base and view set in a project file's tree (or in a tree holding only `slug`, `map` and
+	// `extensions` of it).
+	protected static void ApplyV2(DZS_Json root, string name, string mapKey, string viewPart, string base, bool keepSlug)
+	{
 		DZS_Json ed = EditorOf(root);
 		if (!ed)
 			ed = DZS_Json.Obj();
@@ -1057,7 +1125,6 @@ class DZS_ProjectFile
 				ed.Set("view", view);
 		}
 		SetEditor(root, ed);
-		return Text(root);
 	}
 
 	// The view part of a project file of either version ("" = none).
