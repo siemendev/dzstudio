@@ -133,6 +133,12 @@ class DZS_LiveFeed : Managed
 
 	static void Set(DZS_LiveFeed f) { s_Feed = f; }
 
+	// Whether anybody takes the reports.
+	static bool On()
+	{
+		return s_Feed != null;
+	}
+
 	static void Report(array<string> ids, array<vector> pos, array<vector> ypr, array<float> scale)
 	{
 		if (s_Feed)

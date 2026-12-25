@@ -18,6 +18,17 @@ class DZS_MapStart
 		return p.Contains("dzstudio\\mission\\" + MISSION_PREFIX) || p.Contains("dzstudio/mission/" + MISSION_PREFIX);
 	}
 
+	// Called when a map starts from the main menu, while the picture is black anyway: the place for what a plugin has to
+	// load in one piece.
+	protected static ref ScriptInvoker s_Leaving;
+
+	static ScriptInvoker Leaving()
+	{
+		if (!s_Leaving)
+			s_Leaving = new ScriptInvoker();
+		return s_Leaving;
+	}
+
 	static void StartMap(string world)
 	{
 		MakeDirectory("$profile:dzstudio");
@@ -26,5 +37,6 @@ class DZS_MapStart
 		MakeDirectory(path);
 		DZS_Log.Info("starting map " + world + " via " + path);
 		GetGame().PlayMission(path);
+		Leaving().Invoke();
 	}
 }

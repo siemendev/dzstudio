@@ -351,6 +351,170 @@ class DZS_F32
 	// Shortest decimal text that reads back as exactly this float32, never with an exponent.
 	static string ToText(float f)
 	{
+		if (f == 0)
+			return "0.0";
+		float a = f;
+		if (a < 0)
+			a = -a;
+		string s = QuickText(a);
+		if (s == "")
+			s = HeldText(a);
+		if (f < 0 && s != "0.0")
+			return "-" + s;
+		return s;
+	}
+
+	// Exact float32 of JSON number text, rounded to nearest-even. False if not a number or not finite.
+	static bool FromText(string text, out float result)
+	{
+		if (text == "0.0" || text == "0")
+		{
+			result = 0;
+			return true;
+		}
+		float quick = QuickValue(text);
+		if (quick != 0)
+		{
+			result = quick;
+			return true;
+		}
+		float held;
+		if (s_Values && s_Values.Find(text, held))
+		{
+			result = held;
+			return true;
+		}
+		float exact;
+		if (!FromTextExact(text, exact))
+			return false;
+		if (!s_Values || s_Values.Count() >= HELD_MAX)
+			s_Values = new map<string, float>();
+		s_Values.Set(text, exact);
+		result = exact;
+		return true;
+	}
+
+	// ToText for 0.125 ≤ f < 2^23 in whole numbers ("" outside): the digits after the point one by one until the text so
+	// far, or the one above it, is nearer to f than half the distance to its neighbours. Same text as ToTextExact.
+	protected static string QuickText(float f)
+	{
+		if (!(f >= 0.125 && f < 8388608.0))
+			return "";
+		// f = whole + n / 2^k
+		int k = 26;
+		float lim = 0.25;
+		while (f >= lim)
+		{
+			lim *= 2.0;
+			k--;
+		}
+		int whole = f;
+		float rest = f - whole;
+		int parts = 1 << k;
+		float unit = parts;
+		int n = rest * unit;
+		if (n == 0)
+			return whole.ToString() + ".0";
+		// at a power of two the neighbour below is only half as far
+		if (f == lim * 0.5)
+			return "";
+		bool even = (n & 1) == 0;
+		int s = 1 << (k + 1);
+		int r = 2 * n;
+		int m = 1;
+		int digits = 0;
+		int count = 0;
+		while (count < 9)
+		{
+			r *= 10;
+			m *= 10;
+			int d = r / s;
+			r -= d * s;
+			count++;
+			bool low = r < m;
+			bool high = r + m > s;
+			if (even)
+			{
+				low = r <= m;
+				high = r + m >= s;
+			}
+			if (!low && !high)
+			{
+				digits = digits * 10 + d;
+				continue;
+			}
+			if (high && (!low || 2 * r > s))
+				d++;
+			if (d > 9)
+				return "";
+			digits = digits * 10 + d;
+			return whole.ToString() + "." + digits.ToStringLen(count);
+		}
+		return "";
+	}
+
+	// The value of a text that is the shortest one of its float32 (as this editor and most tools write them), 0 for any
+	// other: the game's own reading is at most a neighbour off, and QuickText tells which value the text belongs to.
+	protected static float QuickValue(string text)
+	{
+		float guess = text.ToFloat();
+		float a = guess;
+		string want = text;
+		if (guess < 0)
+		{
+			a = -guess;
+			want = text.Substring(1, text.Length() - 1);
+		}
+		if (!(a >= 0.125 && a < 8388608.0))
+			return 0;
+		if (!want.Contains("."))
+			want += ".0";
+		if (QuickText(a) == want)
+			return guess;
+		float step = 1.0 / 67108864.0;
+		float lim = 0.25;
+		while (a >= lim)
+		{
+			lim *= 2.0;
+			step *= 2.0;
+		}
+		float near = 0;
+		if (QuickText(a + step) == want)
+			near = a + step;
+		else if (QuickText(a - step) == want)
+			near = a - step;
+		if (guess < 0)
+			return -near;
+		return near;
+	}
+
+	// What the exact ways worked out for the few values the quick ones leave (small angles, mostly the same ones over and
+	// over): the text by the value's bits, the value by its text.
+	protected static const int HELD_MAX = 50000;
+	protected static ref map<int, string> s_Held;
+	protected static ref map<string, float> s_Values;
+
+	protected static string HeldText(float a)
+	{
+		if (!IsFinite(a))
+			return "0.0";
+		int m, e;
+		Decompose(a, m, e);
+		int bits = ((e + 149) << 23) + m;
+		string s;
+		if (s_Held && s_Held.Find(bits, s))
+			return s;
+		s = ToTextExact(a);
+		if (!s_Held || s_Held.Count() >= HELD_MAX)
+			s_Held = new map<int, string>();
+		s_Held.Set(bits, s);
+		return s;
+	}
+
+	// ToText and FromText in decimal arithmetic for every float32: slow (tens of microseconds), and what the quick ways
+	// are checked against (projtest f32cmp).
+	static string ToTextExact(float f)
+	{
 		if (!IsFinite(f))
 			return "0.0";
 		if (f == 0)
@@ -411,8 +575,7 @@ class DZS_F32
 		return s;
 	}
 
-	// Exact float32 of JSON number text, rounded to nearest-even. False if not a number or not finite.
-	static bool FromText(string text, out float result)
+	static bool FromTextExact(string text, out float result)
 	{
 		DZS_Dec d;
 		bool neg;

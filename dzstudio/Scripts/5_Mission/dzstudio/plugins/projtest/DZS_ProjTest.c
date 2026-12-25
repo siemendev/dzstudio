@@ -289,6 +289,11 @@ class DZS_ProjTest : DZS_Plugin
 			F32Checks();
 			return;
 		}
+		if (c == "f32cmp")
+		{
+			F32Compare(a[1].ToInt());
+			return;
+		}
 		DZS_ProjectsPlugin pp0 = DZS_ProjectsPlugin.Cast(m_Kernel.GetPlugin("projects"));
 		if (c == "newproj")
 		{
@@ -2019,6 +2024,79 @@ class DZS_ProjTest : DZS_Plugin
 		string second = DZS_Files.Join(w2.m_Chunks);
 		bool stable = first == second;
 		Log("roundtrip " + ids.Count() + " objects: " + bad + " differences, stable " + stable + ", bytes " + DZS_Files.Length(w.m_Chunks) + ", write " + (t1 - t0) + " s, read " + (t2 - t1) + " s");
+	}
+
+	// f32cmp N — N random values of every size: the quick conversions give what the exact ones give, both ways, also for
+	// texts that are not the shortest; then the time of each.
+	protected void F32Compare(int n)
+	{
+		array<float> v = new array<float>();
+		array<string> t = new array<string>();
+		int badText = 0;
+		int badValue = 0;
+		int badLong = 0;
+		for (int i = 0; i < n; i++)
+		{
+			float x = Math.RandomFloatInclusive(1, 2);
+			int e = Math.RandomIntInclusive(-8, 24);
+			int size = 1 << Math.AbsInt(e);
+			float by = size;
+			if (i % 8 == 0)
+				x = Math.RandomInt(1, 65536) / 64.0;
+			else if (e >= 0)
+				x = x * by;
+			else
+				x = x / by;
+			if (i % 3 == 0)
+				x = -x;
+			string q = DZS_F32.ToText(x);
+			string w = DZS_F32.ToTextExact(x);
+			if (q != w)
+			{
+				badText++;
+				if (badText < 5)
+					Log("f32cmp text " + q + " exact " + w);
+			}
+			float r1, r2;
+			bool ok1 = DZS_F32.FromText(w, r1);
+			bool ok2 = DZS_F32.FromTextExact(w, r2);
+			if (!ok1 || !ok2 || r1 != r2 || r1 != x)
+			{
+				badValue++;
+				if (badValue < 5)
+					Log("f32cmp value " + w + " quick " + r1 + " exact " + r2);
+			}
+			// digits beyond the shortest text, and one cut off
+			string more = w + Math.RandomInt(1, 1000).ToString();
+			if (i % 2 == 0 && w.Length() > 4)
+				more = w.Substring(0, w.Length() - 1);
+			ok1 = DZS_F32.FromText(more, r1);
+			ok2 = DZS_F32.FromTextExact(more, r2);
+			if (ok1 != ok2 || (ok1 && r1 != r2))
+			{
+				badLong++;
+				if (badLong < 5)
+					Log("f32cmp long " + more + " quick " + r1 + " exact " + r2);
+			}
+			v.Insert(x);
+			t.Insert(w);
+		}
+		int t0 = TickCount(0);
+		foreach (float a1 : v)
+			DZS_F32.ToText(a1);
+		int t1 = TickCount(0);
+		foreach (float a2 : v)
+			DZS_F32.ToTextExact(a2);
+		int t2 = TickCount(0);
+		float back;
+		foreach (string s1 : t)
+			DZS_F32.FromText(s1, back);
+		int t3 = TickCount(0);
+		foreach (string s2 : t)
+			DZS_F32.FromTextExact(s2, back);
+		int t4 = TickCount(0);
+		Log("f32cmp " + n + " values: wrong texts " + badText + ", wrong values " + badValue + ", wrong for other texts " + badLong);
+		Log("f32cmp ms: text quick " + ((t1 - t0) / 10000) + " exact " + ((t2 - t1) / 10000) + ", value quick " + ((t3 - t2) / 10000) + " exact " + ((t4 - t3) / 10000));
 	}
 
 	protected void F32Checks()

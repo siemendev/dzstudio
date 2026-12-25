@@ -216,6 +216,9 @@ class DZS_LootPlugin : DZS_Plugin
 	protected string m_PendingValue;
 	protected ref array<string> m_PendingIds;
 	protected int m_StateVer;
+
+	// counts up with every change of the project or its loot files
+	int StateVersion() { return m_StateVer; }
 	protected int m_CacheVer = -1;
 	protected DZS_Instance m_CacheInst;
 	protected ref array<string> m_Objects = new array<string>();
@@ -2966,14 +2969,50 @@ class DZS_LootRowUi : DZS_PropertyRow
 	{
 		if (!m_P.IsOn() || m_P.m_Editor.IsOn())
 			return false;
+		Scan(inst, ids);
+		return m_Ids.Count() > 0;
+	}
+
+	// What the row says of the selected objects; the row is laid out every frame, so it is kept while neither the
+	// selection nor the project changes (13,000 objects took 60 ms a frame).
+	protected string m_ScanKey;
+	protected string m_Common;
+	protected bool m_VanillaOk;
+	protected bool m_AnyUnlocked;
+
+	protected void Scan(DZS_Instance inst, array<string> ids)
+	{
+		DZS_SelectionApi sel = DZS_SelectionApi.Get();
+		string key = ids.Count().ToString() + "|" + m_P.StateVersion();
+		if (sel)
+			key += "|" + sel.Signature();
+		if (ids.Count() > 1 && key == m_ScanKey && m_Ids)
+			return;
+		m_ScanKey = key;
+		m_Ids = new array<string>();
+		m_Common = "";
+		m_VanillaOk = false;
+		m_AnyUnlocked = false;
+		bool mixed = false;
 		foreach (string id : ids)
 		{
 			string name;
 			inst.GetField(id, DZS_Obj.NAME, name);
-			if (!DZS_Obj.IsModelPath(name))
-				return true;
+			if (DZS_Obj.IsModelPath(name))
+				continue;
+			m_Ids.Insert(id);
+			string s = m_P.SettingOf(inst, id);
+			if (m_Common == "")
+				m_Common = s;
+			else if (m_Common != s)
+				mixed = true;
+			if (!m_VanillaOk)
+				m_VanillaOk = m_P.OffersVanilla(inst, id);
+			if (!m_AnyUnlocked)
+				m_AnyUnlocked = !inst.IsLocked(id) && !inst.IsLocked(inst.GetParent(id));
 		}
-		return false;
+		if (mixed)
+			m_Common = "";
 	}
 
 	protected float m_LastY;
@@ -2983,30 +3022,10 @@ class DZS_LootRowUi : DZS_PropertyRow
 	{
 		m_LastY = y;
 		m_LastW = width;
-		m_Ids = new array<string>();
-		string common = "";
-		bool mixed = false;
-		bool vanillaOk = false;
-		bool anyUnlocked = false;
-		foreach (string id : ids)
-		{
-			string name;
-			inst.GetField(id, DZS_Obj.NAME, name);
-			if (DZS_Obj.IsModelPath(name))
-				continue;
-			m_Ids.Insert(id);
-			string s = m_P.SettingOf(inst, id);
-			if (common == "")
-				common = s;
-			else if (common != s)
-				mixed = true;
-			if (m_P.OffersVanilla(inst, id))
-				vanillaOk = true;
-			if (!inst.IsLocked(id) && !inst.IsLocked(inst.GetParent(id)))
-				anyUnlocked = true;
-		}
-		if (mixed)
-			common = "";
+		Scan(inst, ids);
+		string common = m_Common;
+		bool vanillaOk = m_VanillaOk;
+		bool anyUnlocked = m_AnyUnlocked;
 		m_None.SetOn(common == DZS_LootPlugin.NONE);
 		m_Vanilla.SetOn(common == DZS_LootPlugin.VANILLA);
 		m_Own.SetOn(common == DZS_LootPlugin.OWN);

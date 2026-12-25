@@ -1,0 +1,22 @@
+- Large projects open twice as fast: from the main menu, a project with 13,000 objects is ready after about 16 seconds instead of 34.
+- Selecting, duplicating and moving many objects no longer stops the picture. Dragging a rectangle over a project with 13,000 objects took two seconds per picture before; with everything selected the editor now runs smoothly, and moving everything stays usable.
+- Placing the first object of a session no longer stops the picture for more than half a second, and the Territories layer opens without a stop.
+- The player spawn figures no longer stop the picture for a second after a project opened.
+
+0.15.1
+
+- Fixed: the game could crash at the end of opening a project.
+- Fixed: selecting everything (Ctrl+A) in a project whose objects are kilometres apart froze the game for good.
+- The main menu and the project list appear at once. With several large projects on the computer the game stood still for ten seconds and more, every time.
+- Large dzbot projects open much faster: they are downloaded once instead of twice and no longer stop the picture. A dialog shows the whole time that the project is loading, and lets you cancel.
+- Projects with loot of their own open and save without the picture standing still for a few seconds.
+
+0.15.0
+
+- New layer Player spawns (key 5): a survivor stands at every player spawn point of the map, as the cars stand at the vehicle spawns. Drag a figure to move its spawn point, press Del to remove a point or a whole group, add points to a group or start a new group from the list on the left, and rename your own groups. Fresh spawns, server hops and travel each have their own groups.
+- The figures also stand in the other layers; switch them off under View › Player spawns in every layer.
+
+0.14.1
+
+- Saving a large project is about four times faster again: the editor remembers what it worked out for every object and only checks, builds and writes the objects that changed since the last save. A dzbot project with 7,800 objects now saves in well under a second after the first save.
+- Saving no longer makes the game stutter for a moment: the last single frame that took about 0.2 seconds is gone.

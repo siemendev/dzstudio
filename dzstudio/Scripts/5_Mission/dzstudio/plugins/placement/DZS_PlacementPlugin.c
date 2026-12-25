@@ -236,7 +236,11 @@ class DZS_PlacementPlugin : DZS_Plugin
 	// pivot
 	protected bool m_PivotSet;
 	protected vector m_Pivot;
-	protected string m_SelSig;
+	protected int m_SelHash;
+	// how many ids of a selection the log names
+	protected static const int SEL_LOGGED = 40;
+	// the selection was looked through (ValidateSelection) since it or the project last changed
+	protected bool m_SelChecked;
 
 	// keys
 	protected bool m_KeyNeedRelease;
@@ -553,25 +557,33 @@ class DZS_PlacementPlugin : DZS_Plugin
 
 	// ---- selection ----
 
+	// Ids as a set: a search in a list of thousands for each of thousands took half a second.
+	protected static map<string, bool> SetOf(array<string> ids)
+	{
+		map<string, bool> r = new map<string, bool>();
+		foreach (string id : ids)
+			r.Set(id, true);
+		return r;
+	}
+
 	void SetSelection(array<string> ids, string lead)
 	{
+		map<string, bool> had = SetOf(m_Sel);
+		map<string, bool> now = new map<string, bool>();
 		array<string> use = new array<string>();
-		int asked = 0;
 		foreach (string fid : ids)
 		{
-			asked++;
-			if (!DZS_SelectGuard.IsBlocked(fid) || m_Sel.Find(fid) >= 0)
-				use.Insert(fid);
+			if (now.Contains(fid))
+				continue;
+			if (DZS_SelectGuard.IsBlocked(fid) && !had.Contains(fid))
+				continue;
+			now.Set(fid, true);
+			use.Insert(fid);
 		}
-		if (asked > 0 && use.Count() == 0)
+		if (ids.Count() > 0 && use.Count() == 0)
 			return;
-		m_Sel.Clear();
-		foreach (string id : use)
-		{
-			if (m_Sel.Find(id) < 0)
-				m_Sel.Insert(id);
-		}
-		if (lead != "" && m_Sel.Find(lead) >= 0)
+		m_Sel = use;
+		if (lead != "" && now.Contains(lead))
 			m_Lead = lead;
 		else if (m_Sel.Count() > 0)
 			m_Lead = m_Sel[m_Sel.Count() - 1];
@@ -601,9 +613,10 @@ class DZS_PlacementPlugin : DZS_Plugin
 		else
 		{
 			array<string> keep = new array<string>();
+			map<string, bool> goneSet = SetOf(gone);
 			foreach (string sid : m_Sel)
 			{
-				if (gone.Find(sid) < 0)
+				if (!goneSet.Contains(sid))
 					keep.Insert(sid);
 			}
 			if (keep.Count() == 0)
@@ -620,15 +633,27 @@ class DZS_PlacementPlugin : DZS_Plugin
 
 	void AddToSelection(array<string> ids, string lead)
 	{
+		// an object that is selected already moves to the end
+		map<string, bool> had = SetOf(m_Sel);
+		map<string, bool> adds = new map<string, bool>();
+		array<string> last = new array<string>();
 		foreach (string id : ids)
 		{
-			if (DZS_SelectGuard.IsBlocked(id) && m_Sel.Find(id) < 0)
+			if (adds.Contains(id))
 				continue;
-			int i = m_Sel.Find(id);
-			if (i >= 0)
-				m_Sel.RemoveOrdered(i);
-			m_Sel.Insert(id);
+			if (DZS_SelectGuard.IsBlocked(id) && !had.Contains(id))
+				continue;
+			adds.Set(id, true);
+			last.Insert(id);
 		}
+		array<string> all = new array<string>();
+		foreach (string sid : m_Sel)
+		{
+			if (!adds.Contains(sid))
+				all.Insert(sid);
+		}
+		all.InsertAll(last);
+		m_Sel = all;
 		if (lead != "")
 			m_Lead = lead;
 		else if (m_Lead == "" && m_Sel.Count() > 0)
@@ -638,13 +663,19 @@ class DZS_PlacementPlugin : DZS_Plugin
 
 	void RemoveFromSelection(array<string> ids)
 	{
-		foreach (string id : ids)
+		map<string, bool> going = SetOf(ids);
+		array<string> left = new array<string>();
+		bool leadLeft = false;
+		foreach (string id : m_Sel)
 		{
-			int i = m_Sel.Find(id);
-			if (i >= 0)
-				m_Sel.RemoveOrdered(i);
+			if (going.Contains(id))
+				continue;
+			left.Insert(id);
+			if (id == m_Lead)
+				leadLeft = true;
 		}
-		if (m_Sel.Find(m_Lead) < 0)
+		m_Sel = left;
+		if (!leadLeft)
 		{
 			m_Lead = "";
 			if (m_Sel.Count() > 0)
@@ -664,14 +695,23 @@ class DZS_PlacementPlugin : DZS_Plugin
 
 	protected void SelectionChanged()
 	{
-		string sig = "";
-		foreach (string id : m_Sel)
-			sig += id + ",";
-		if (sig != m_SelSig)
+		m_SelChecked = false;
+		int hash = m_Sel.Count();
+		string first = "";
+		for (int i = 0; i < m_Sel.Count(); i++)
 		{
-			m_SelSig = sig;
+			string id = m_Sel[i];
+			hash = hash * 31 + id.Hash();
+			if (i < SEL_LOGGED)
+				first += id + ",";
+		}
+		if (hash != m_SelHash)
+		{
+			m_SelHash = hash;
 			m_PivotSet = false;
-			DZS_Log.Info("selection: " + m_Sel.Count() + " lead " + m_Lead + " [" + sig + "]");
+			if (m_Sel.Count() > SEL_LOGGED)
+				first += "…";
+			DZS_Log.Info("selection: " + m_Sel.Count() + " lead " + m_Lead + " [" + first + "]");
 		}
 		DZS_SelectGuard guard = DZS_SelectGuard.Get();
 		if (guard)
@@ -680,8 +720,16 @@ class DZS_PlacementPlugin : DZS_Plugin
 	}
 
 	// Objects that vanished or whose group became hidden or locked fall out of the selection.
+	protected int m_SelCheckedVer;
+	protected DZS_Instance m_SelCheckedInst;
+
 	protected void ValidateSelection(DZS_Instance inst)
 	{
+		if (m_SelChecked && m_SelCheckedVer == m_GeomVer && m_SelCheckedInst == inst)
+			return;
+		m_SelChecked = true;
+		m_SelCheckedVer = m_GeomVer;
+		m_SelCheckedInst = inst;
 		array<string> gone = new array<string>();
 		foreach (string id : m_Sel)
 		{
@@ -1659,8 +1707,13 @@ class DZS_PlacementPlugin : DZS_Plugin
 
 	// ---- moving a selection (drag) ----
 
+	// the selection the working copies were taken from (m_SelHash)
+	protected int m_WorkSelHash;
+
 	protected void Snapshot(DZS_Instance inst)
 	{
+		m_WorkSelHash = m_SelHash;
+		m_ShowNext = 0;
 		m_Work.Clear();
 		m_WorkById.Clear();
 		m_Start.Clear();
@@ -1988,33 +2041,66 @@ class DZS_PlacementPlugin : DZS_Plugin
 			m_GestureKind = "move";
 	}
 
+	// Moving thousands of models takes longer than a frame should: each frame moves as many as fit into SHOW_MS, the next
+	// goes on where it stopped, while the frame and the dots of the selection show the move at once. The step at the
+	// end of the gesture places every object.
+	protected static const float SHOW_MS = 25;
+	protected int m_ShowNext;
+
 	protected void ShowWork()
 	{
 		DZS_SceneApi scene = DZS_SceneApi.Get();
+		int n = m_Work.Count();
+		int t0 = TickCount(0);
+		bool remade = false;
+		for (int i = 0; i < n; i++)
+		{
+			if ((i & 31) == 31 && DZS_Job.Over(t0, SHOW_MS))
+				break;
+			if (m_ShowNext >= n)
+				m_ShowNext = 0;
+			DZS_PlaceObj o = m_Work[m_ShowNext];
+			m_ShowNext++;
+			if (o.m_Shown && o.m_ShownPos == o.m_Pos && o.m_ShownYpr == o.m_Ypr && o.m_ShownScale == o.m_Scale)
+				continue;
+			scene.SetView(o.m_Id, o.m_Pos, o.m_Ypr, o.m_Scale);
+			o.m_Shown = true;
+			o.m_ShownPos = o.m_Pos;
+			o.m_ShownYpr = o.m_Ypr;
+			o.m_ShownScale = o.m_Scale;
+			// a plant or rock is made anew at every place
+			if (DZS_Obj.IsModelPath(o.m_Name))
+				remade = true;
+		}
+		if (DZS_LiveFeed.On())
+			ReportWork();
+		if (remade)
+			CollectWorkObjs();
+	}
+
+	protected void ReportWork()
+	{
 		array<string> lids = new array<string>();
 		array<vector> lpos = new array<vector>();
 		array<vector> lypr = new array<vector>();
 		array<float> lsc = new array<float>();
 		foreach (DZS_PlaceObj o : m_Work)
 		{
-			if (!o.m_Shown || o.m_ShownPos != o.m_Pos || o.m_ShownYpr != o.m_Ypr || o.m_ShownScale != o.m_Scale)
-			{
-				scene.SetView(o.m_Id, o.m_Pos, o.m_Ypr, o.m_Scale);
-				o.m_Shown = true;
-				o.m_ShownPos = o.m_Pos;
-				o.m_ShownYpr = o.m_Ypr;
-				o.m_ShownScale = o.m_Scale;
-			}
 			lids.Insert(o.m_Id);
 			lpos.Insert(o.m_Pos);
 			lypr.Insert(o.m_Ypr);
 			lsc.Insert(o.m_Scale);
 		}
 		DZS_LiveFeed.Report(lids, lpos, lypr, lsc);
+	}
+
+	protected void CollectWorkObjs()
+	{
+		DZS_SceneApi scene = DZS_SceneApi.Get();
 		m_WorkObjs.Clear();
-		foreach (DZS_PlaceObj o2 : m_Work)
+		foreach (DZS_PlaceObj o : m_Work)
 		{
-			Object go = scene.GetObject(o2.m_Id);
+			Object go = scene.GetObject(o.m_Id);
 			if (go)
 				m_WorkObjs.Insert(go);
 		}
@@ -2035,13 +2121,17 @@ class DZS_PlacementPlugin : DZS_Plugin
 	{
 		if (!Transforming() && m_Gesture != G_WAIT)
 			return false;
-		foreach (DZS_PlaceObj w : m_Work)
+		if (m_WorkSelHash != m_SelHash)
 		{
-			if (!IsSelectedFast(w.m_Id))
+			m_WorkSelHash = m_SelHash;
+			foreach (DZS_PlaceObj w : m_Work)
 			{
-				DZS_Log.Info("placement: gesture ends, objects left the selection");
-				EndGesture();
-				return false;
+				if (!IsSelectedFast(w.m_Id))
+				{
+					DZS_Log.Info("placement: gesture ends, objects left the selection");
+					EndGesture();
+					return false;
+				}
 			}
 		}
 		if (m_Gesture != G_WAIT)
@@ -2189,6 +2279,7 @@ class DZS_PlacementPlugin : DZS_Plugin
 		m_HandleHeld = -1;
 		m_Lasso.Clear();
 		m_LassoHits.Clear();
+		DropLasso();
 		m_GestureKind = "";
 		Enter(G_NONE);
 	}
@@ -2249,6 +2340,7 @@ class DZS_PlacementPlugin : DZS_Plugin
 	protected void BeginLasso(int mx, int my)
 	{
 		Enter(G_LASSO);
+		DropLasso();
 		m_Lasso.Clear();
 		m_Lasso.Insert(m_PressX);
 		m_Lasso.Insert(m_PressY);
@@ -2319,28 +2411,104 @@ class DZS_PlacementPlugin : DZS_Plugin
 			m_LassoPoly.Insert(mx);
 			m_LassoPoly.Insert(my);
 		}
+		CollectLasso(inst, LASSO_MS);
+	}
+
+	// The selectable objects' centres and where they are on the screen, worked out once per drag (over a few frames in a
+	// large project, again on the screen when the camera moves); a frame then only asks which points lie inside.
+	protected static const float LASSO_MS = 12;
+	protected static const float OFF_SCREEN = -1000000.0;
+	protected ref array<string> m_LassoIds;
+	protected ref array<vector> m_LassoAt = new array<vector>();
+	protected ref array<float> m_LassoSx = new array<float>();
+	protected ref array<float> m_LassoSy = new array<float>();
+	protected vector m_LassoCam;
+	protected vector m_LassoDirCam;
+
+	protected void DropLasso()
+	{
+		m_LassoIds = null;
+		m_LassoAt.Clear();
+		m_LassoSx.Clear();
+		m_LassoSy.Clear();
+	}
+
+	// ms: how long new points may take this time; the hits are those among the points there are.
+	protected void CollectLasso(DZS_Instance inst, float ms)
+	{
 		m_LassoHits.Clear();
-		if (m_LassoPoly.Count() < 6)
+		int n = m_LassoPoly.Count();
+		if (n < 6)
 			return;
+		int t0 = TickCount(0);
+		if (!m_LassoIds)
+			m_LassoIds = AllSelectable(inst);
 		vector cam = GetGame().GetCurrentCameraPosition();
-		float vd = ViewDist();
-		array<string> all = AllSelectable(inst);
-		foreach (string id : all)
+		vector dir = GetGame().GetCurrentCameraDirection();
+		if (cam != m_LassoCam || dir != m_LassoDirCam)
 		{
-			DZS_PlaceObj o = DZS_PlaceObj.FromState(inst, id);
-			vector c = o.Center();
-			if (vector.Distance(c, cam) > vd)
-				continue;
-			float sx, sy;
-			if (!DZS_PlaceMath.ToScreen(c, sx, sy))
-				continue;
-			if (DZS_PlaceMath.InPolygon(sx, sy, m_LassoPoly))
-				m_LassoHits.Insert(id);
+			m_LassoCam = cam;
+			m_LassoDirCam = dir;
+			m_LassoSx.Clear();
+			m_LassoSy.Clear();
 		}
+		float vd = ViewDist();
+		for (int i = m_LassoSx.Count(); i < m_LassoIds.Count(); i++)
+		{
+			if ((i & 31) == 0 && DZS_Job.Over(t0, ms))
+				break;
+			LassoPoint(inst, i, cam, vd);
+		}
+		float loX = m_LassoPoly[0];
+		float hiX = loX;
+		float loY = m_LassoPoly[1];
+		float hiY = loY;
+		for (int k = 2; k < n; k += 2)
+		{
+			loX = Math.Min(loX, m_LassoPoly[k]);
+			hiX = Math.Max(hiX, m_LassoPoly[k]);
+			loY = Math.Min(loY, m_LassoPoly[k + 1]);
+			hiY = Math.Max(hiY, m_LassoPoly[k + 1]);
+		}
+		for (int h = 0; h < m_LassoSx.Count(); h++)
+		{
+			float x = m_LassoSx[h];
+			if (x < loX || x > hiX)
+				continue;
+			float y = m_LassoSy[h];
+			if (y < loY || y > hiY)
+				continue;
+			if (DZS_PlaceMath.InPolygon(x, y, m_LassoPoly))
+				m_LassoHits.Insert(m_LassoIds[h]);
+		}
+	}
+
+	protected void LassoPoint(DZS_Instance inst, int i, vector cam, float viewDist)
+	{
+		if (i >= m_LassoAt.Count())
+		{
+			DZS_PlaceObj o = DZS_PlaceObj.FromStateQuick(inst, m_LassoIds[i]);
+			m_LassoAt.Insert(o.Center());
+		}
+		vector c = m_LassoAt[i];
+		float sx = OFF_SCREEN;
+		float sy = OFF_SCREEN;
+		if (vector.Distance(c, cam) <= viewDist)
+		{
+			float px, py;
+			if (DZS_PlaceMath.ToScreen(c, px, py))
+			{
+				sx = px;
+				sy = py;
+			}
+		}
+		m_LassoSx.Insert(sx);
+		m_LassoSy.Insert(sy);
 	}
 
 	protected void FinishLasso(DZS_Instance inst)
 	{
+		CollectLasso(inst, DZS_Job.ALL_AT_ONCE);
 		array<string> hits = new array<string>();
 		hits.Copy(m_LassoHits);
 		bool shift = DZS_UiRegistry.ModDown("Shift");
@@ -2358,7 +2526,7 @@ class DZS_PlacementPlugin : DZS_Plugin
 			float best = 1000000000.0;
 			foreach (string id : hits)
 			{
-				DZS_PlaceObj o = DZS_PlaceObj.FromState(inst, id);
+				DZS_PlaceObj o = DZS_PlaceObj.FromStateQuick(inst, id);
 				float sx, sy;
 				if (DZS_PlaceMath.ToScreen(o.Center(), sx, sy))
 				{
@@ -2387,6 +2555,7 @@ class DZS_PlacementPlugin : DZS_Plugin
 		m_Lasso.Clear();
 		m_LassoPoly.Clear();
 		m_LassoHits.Clear();
+		DropLasso();
 	}
 
 	// ---- handles ----
@@ -2910,7 +3079,9 @@ class DZS_PlacementPlugin : DZS_Plugin
 			m_KeyFactor = ClampFactor(want);
 		}
 		RestoreStart();
-		vector pivot = WorkPivotStart();
+		vector pivot = "0 0 0";
+		if (m_KeyFactor != 1 || m_KeyYaw != 0 || m_KeyRoll != 0 || m_KeyPitch != 0)
+			pivot = WorkPivotStart();
 		vector world = lead.m_R * m_KeyMove[0] + lead.m_U * m_KeyMove[1] + lead.m_F * m_KeyMove[2];
 		foreach (DZS_PlaceObj o : m_Work)
 		{
@@ -3937,13 +4108,14 @@ class DZS_PlacementPlugin : DZS_Plugin
 	protected array<string> SelectionInGroupOrder(DZS_Instance inst)
 	{
 		array<string> order = new array<string>();
+		map<string, bool> picked = SetOf(m_Sel);
 		array<string> groups = inst.GetChildren(DZS_PROJECT_ID);
 		foreach (string g : groups)
 		{
 			array<string> ids = inst.GetChildren(g);
 			foreach (string id : ids)
 			{
-				if (m_Sel.Find(id) >= 0)
+				if (picked.Contains(id))
 					order.Insert(id);
 			}
 		}

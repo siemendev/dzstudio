@@ -398,6 +398,12 @@ class DZS_PSpawnsPlugin : DZS_Plugin
 		return false;
 	}
 
+	protected void WarmFigures()
+	{
+		if (FiguresEverywhere())
+			DZS_PSpawnFigures.Warm();
+	}
+
 	override void OnRegister()
 	{
 		DZS_TypeRegistry types = m_Kernel.GetTypes();
@@ -411,6 +417,7 @@ class DZS_PSpawnsPlugin : DZS_Plugin
 		DZS_Settings st = m_Kernel.GetSettings();
 		st.Define("pspawns.markers", DZS_Json.Boolean(false));
 		st.Define("pspawns.figures", DZS_Json.Boolean(true));
+		DZS_MapStart.Leaving().Insert(WarmFigures);
 		m_Actions = new DZS_PSpawnsActions();
 		m_Actions.m_P = this;
 		m_Override = new DZS_PSpawnsOverride();

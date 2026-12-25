@@ -341,6 +341,122 @@ class DZS_TerrSection : DZS_ProjectSection
 	}
 }
 
+// Reads a base over several frames: its events and animals, then the zones of every file they use.
+class DZS_TerrLoad : Managed
+{
+	string m_Dir;
+	protected ref DZS_TerrBase m_Base = new DZS_TerrBase();
+	protected ref DZS_PatchFiles m_Files;
+	protected ref array<string> m_Todo = new array<string>();
+	protected ref DZS_PatchFileRead m_Read;
+	protected bool m_Kinds;
+	// the files with zones, and where the one being taken over stands: file, territory, zone
+	protected ref array<string> m_ZoneFiles = new array<string>();
+	protected int m_File;
+	protected int m_Terr;
+	protected int m_Zone;
+	int m_Frames;
+	float m_Slowest;
+
+	void DZS_TerrLoad(string dir)
+	{
+		m_Dir = dir;
+		m_Base.m_Dir = dir;
+		m_Files = new DZS_PatchFiles(dir);
+		if (dir == "")
+			return;
+		// a folder projects were applied to shows its originals, as the patcher reads them
+		m_Files.m_Over.Copy(DZS_ApplyStore.Originals(dir));
+		m_Todo.Insert("db/events.xml");
+		m_Todo.Insert("cfgenvironment.xml");
+	}
+
+	// One slice of about 'ms'; the base when it is read, else null.
+	DZS_TerrBase Step(float ms)
+	{
+		int t0 = TickCount(0);
+		m_Frames++;
+		bool done = m_Dir == "";
+		while (!done)
+		{
+			done = Piece(t0, ms);
+			if (DZS_Job.Over(t0, ms))
+				break;
+		}
+		m_Slowest = Math.Max(m_Slowest, (TickCount(0) - t0) / 10000.0);
+		if (done)
+			return m_Base;
+		return null;
+	}
+
+	// The next piece of work; true when nothing is left.
+	protected bool Piece(int t0, float ms)
+	{
+		if (m_Read)
+		{
+			if (m_Files.StepRead(m_Read, t0, ms))
+				m_Read = null;
+			return false;
+		}
+		if (m_Todo.Count() > 0)
+		{
+			m_Read = m_Files.BeginRead(m_Todo[0]);
+			m_Todo.RemoveOrdered(0);
+			return false;
+		}
+		if (!m_Kinds)
+		{
+			m_Kinds = true;
+			m_Base.ReadKinds(m_Files);
+			foreach (string kid, DZS_TerrKind k : m_Base.m_Kinds)
+			{
+				if (m_ZoneFiles.Find(k.m_File) < 0)
+					m_ZoneFiles.Insert(k.m_File);
+			}
+			m_Todo.Copy(m_ZoneFiles);
+			return false;
+		}
+		if (m_File >= m_ZoneFiles.Count())
+			return true;
+		if (Zones(m_ZoneFiles[m_File], t0, ms))
+		{
+			m_File++;
+			m_Terr = 0;
+			m_Zone = 0;
+		}
+		return false;
+	}
+
+	// Takes over zones of a file until the time is used up; true when the file is through.
+	protected bool Zones(string file, int t0, float ms)
+	{
+		DZS_PatchFile f = m_Files.Get(file);
+		if (!f.Ok())
+			return true;
+		array<ref DZS_XmlNode> terrs = f.m_Xml.m_Root.m_Children;
+		while (m_Terr < terrs.Count())
+		{
+			DZS_XmlNode terr = terrs[m_Terr];
+			if (terr.m_Name == "territory")
+			{
+				string color = terr.Get("color");
+				while (m_Zone < terr.m_Children.Count())
+				{
+					DZS_XmlNode z = terr.m_Children[m_Zone];
+					m_Zone++;
+					if (z.m_Name == "zone")
+						m_Base.AddZone(file, color, z);
+					if (DZS_Job.Over(t0, ms))
+						return false;
+				}
+			}
+			m_Terr++;
+			m_Zone = 0;
+		}
+		return true;
+	}
+}
+
 // The base's kinds and zones: cfgenvironment.xml (herd and ambient types with their files), the registered env
 // files, db/events.xml (classes and counts of Animal*/Ambient*/Infected* events).
 class DZS_TerrBase : Managed
@@ -349,15 +465,9 @@ class DZS_TerrBase : Managed
 	ref map<string, ref DZS_TerrKind> m_Kinds = new map<string, ref DZS_TerrKind>();
 	ref array<ref DZS_TerrZone> m_Zones = new array<ref DZS_TerrZone>();
 
-	static DZS_TerrBase Load(string dir)
+	// The herds, ambient animals and infected of the base, without their zones.
+	void ReadKinds(DZS_PatchFiles files)
 	{
-		DZS_TerrBase b = new DZS_TerrBase();
-		b.m_Dir = dir;
-		if (dir == "")
-			return b;
-		DZS_PatchFiles files = new DZS_PatchFiles(dir);
-		// a folder projects were applied to shows its originals, as the patcher reads them
-		files.m_Over.Copy(DZS_ApplyStore.Originals(dir));
 		DZS_PatchFile ev = files.Get("db/events.xml");
 		map<string, ref array<string>> classes = new map<string, ref array<string>>();
 		map<string, string> nominals = new map<string, string>();
@@ -440,7 +550,7 @@ class DZS_TerrBase : Managed
 						hk.m_Nominal = hn;
 						hk.m_BaseNominal = hn;
 					}
-					b.m_Kinds.Set(hk.m_Id, hk);
+					m_Kinds.Set(hk.m_Id, hk);
 				}
 			}
 		}
@@ -454,55 +564,36 @@ class DZS_TerrBase : Managed
 			ik.m_Event = en2;
 			ik.m_File = ZOMBIES_FILE();
 			ik.m_Classes.Copy(cls);
-			b.m_Kinds.Set(ik.m_Id, ik);
+			m_Kinds.Set(ik.m_Id, ik);
 		}
-		// zones of every kind's file
-		array<string> done = new array<string>();
-		foreach (string kid, DZS_TerrKind kk : b.m_Kinds)
+	}
+
+	void AddZone(string file, string color, DZS_XmlNode z)
+	{
+		DZS_TerrZone tz = new DZS_TerrZone();
+		tz.m_File = file;
+		tz.m_Color = color;
+		tz.m_Name = z.Get("name");
+		tz.m_BX = z.Get("x");
+		tz.m_BZ = z.Get("z");
+		tz.m_BR = z.Get("r");
+		tz.m_BDmin = z.Get("dmin");
+		tz.m_BDmax = z.Get("dmax");
+		tz.m_Smin = z.Get("smin");
+		tz.m_Smax = z.Get("smax");
+		tz.m_Dmin = tz.m_BDmin;
+		tz.m_Dmax = tz.m_BDmax;
+		tz.m_X = tz.m_BX.ToFloat();
+		tz.m_Z = tz.m_BZ.ToFloat();
+		tz.m_R = tz.m_BR.ToFloat();
+		tz.m_Kind = KindOfZone(file, tz.m_Name);
+		if (tz.m_Kind == "infected:" + tz.m_Name)
 		{
-			if (done.Find(kk.m_File) >= 0)
-				continue;
-			done.Insert(kk.m_File);
-			DZS_PatchFile zf = files.Get(kk.m_File);
-			if (!zf.Ok())
-				continue;
-			foreach (DZS_XmlNode terr : zf.m_Xml.m_Root.m_Children)
-			{
-				if (terr.m_Name != "territory")
-					continue;
-				string color = terr.Get("color");
-				foreach (DZS_XmlNode z : terr.m_Children)
-				{
-					if (z.m_Name != "zone")
-						continue;
-					DZS_TerrZone tz = new DZS_TerrZone();
-					tz.m_File = kk.m_File;
-					tz.m_Color = color;
-					tz.m_Name = z.Get("name");
-					tz.m_BX = z.Get("x");
-					tz.m_BZ = z.Get("z");
-					tz.m_BR = z.Get("r");
-					tz.m_BDmin = z.Get("dmin");
-					tz.m_BDmax = z.Get("dmax");
-					tz.m_Smin = z.Get("smin");
-					tz.m_Smax = z.Get("smax");
-					tz.m_Dmin = tz.m_BDmin;
-					tz.m_Dmax = tz.m_BDmax;
-					tz.m_X = tz.m_BX.ToFloat();
-					tz.m_Z = tz.m_BZ.ToFloat();
-					tz.m_R = tz.m_BR.ToFloat();
-					tz.m_Kind = b.KindOfZone(kk.m_File, tz.m_Name);
-					if (tz.m_Kind == "infected:" + tz.m_Name)
-					{
-						DZS_TerrKind owner = b.m_Kinds.Get(tz.m_Kind);
-						if (owner && owner.m_Color == "")
-							owner.m_Color = color;
-					}
-					b.m_Zones.Insert(tz);
-				}
-			}
+			DZS_TerrKind owner = m_Kinds.Get(tz.m_Kind);
+			if (owner && owner.m_Color == "")
+				owner.m_Color = color;
 		}
-		return b;
+		m_Zones.Insert(tz);
 	}
 
 	static string ZOMBIES_FILE()

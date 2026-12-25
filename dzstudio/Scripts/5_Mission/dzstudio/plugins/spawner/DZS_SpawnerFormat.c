@@ -933,12 +933,16 @@ class DZS_SpawnerReader : DZS_FormatReader
 	protected int m_TicksParse;
 	protected int m_TicksObjects;
 
-	void DZS_SpawnerReader(DZS_SpawnerFormat f, array<string> chunks)
+	// chunks: a spawner file; or its objects parsed already, with the document they stand in
+	void DZS_SpawnerReader(DZS_SpawnerFormat f, array<string> chunks, DZS_SrcDoc doc = null, DZS_SrcNode objs = null)
 	{
 		m_Format = f;
 		m_Result = new DZS_ReadResult();
-		m_Parse = new DZS_SrcJsonSteps(chunks, 2);
 		m_WorldSize = DZS_SpawnerFormat.WorldSize();
+		m_Doc = doc;
+		m_Objs = objs;
+		if (!doc)
+			m_Parse = new DZS_SrcJsonSteps(chunks, 2);
 	}
 
 	override float Progress()

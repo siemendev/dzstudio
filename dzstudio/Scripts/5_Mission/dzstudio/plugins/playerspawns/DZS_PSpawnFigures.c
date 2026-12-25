@@ -138,10 +138,52 @@ class DZS_PSpawnFigures : Managed
 		return (TickCount(0) - t0) / 10000.0;
 	}
 
+	// The first survivor of a game start makes the game load what all of them share, a good second in one piece: done
+	// when a map starts (DZS_MapStart.Leaving). The models and clothes themselves it reads in the background.
+	static void Warm()
+	{
+		int t0 = TickCount(0);
+		GetGame().PreloadObject(Classes()[0], 10);
+		DZS_Log.Info("pspawns: survivors loaded in " + ((TickCount(0) - t0) / 10000) + " ms");
+	}
+
+	protected static const float PRELOAD_S = 15;
+	protected static bool s_Ready;
+	protected float m_PreloadFrom = -1;
+
+	protected bool Ready()
+	{
+		if (s_Ready)
+			return true;
+		float now = GetGame().GetTickTime();
+		if (m_PreloadFrom < 0)
+			m_PreloadFrom = now;
+		int left = 0;
+		array<string> classes = Classes();
+		for (int i = 0; i < classes.Count(); i++)
+		{
+			if (!GetGame().PreloadObject(classes[i], 10))
+				left++;
+			array<string> outfit = Outfit(i);
+			foreach (string item : outfit)
+			{
+				if (!GetGame().PreloadObject(item, 10))
+					left++;
+			}
+		}
+		if (left > 0 && now - m_PreloadFrom < PRELOAD_S)
+			return false;
+		s_Ready = true;
+		DZS_Log.Info("pspawns: models read ahead in " + DZS_Num.Fixed(now - m_PreloadFrom, 2) + " s, " + left + " left");
+		return true;
+	}
+
 	// One slice: new figures, at least one per frame while any wait.
 	void Step()
 	{
 		Freeze();
+		if (m_Todo.Count() > 0 && !Ready())
+			return;
 		if (m_Todo.Count() == 0)
 		{
 			if (m_Busy)

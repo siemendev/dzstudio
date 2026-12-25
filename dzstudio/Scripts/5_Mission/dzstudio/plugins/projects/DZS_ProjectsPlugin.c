@@ -1936,6 +1936,9 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		}
 		if (j.m_LootWait)
 			gs = 0.4 * gs + 0.6 * j.m_LootRead.m_Share;
+		// nothing else left to do in these frames
+		if (grouped)
+			j.m_LootRead.m_SliceMs = OPEN_SLICE_MS;
 		j.m_Progress.SetShare(j.Scaled(0.9 * gs));
 	}
 
@@ -2036,6 +2039,24 @@ class DZS_ProjectsPlugin : DZS_Plugin
 		DZS_Log.Info("open sliced: " + j.m_Frames + " frames over " + secs + " s, slowest frame " + slowest + " ms");
 	}
 
+	// A group whose objects the working folder's build has parsed already: its reader starts on them.
+	protected bool ReadsDirect(DZS_OpenJob j)
+	{
+		if (!j.m_Work)
+			return false;
+		DZS_WorkResult wr = j.m_Work.m_Result;
+		DZS_SrcNode objs = wr.m_Direct.Get(j.m_File);
+		if (!objs)
+			return false;
+		DZS_SpawnerFormat spawner = DZS_SpawnerFormat.Cast(m_Kernel.FormatForFile(j.m_File));
+		if (!spawner)
+			return false;
+		j.m_Fmt = spawner;
+		j.m_Chunks = null;
+		j.m_Reader = new DZS_SpawnerReader(spawner, null, wr.m_Doc, objs);
+		return true;
+	}
+
 	// Groups and objects into the load builder; true when all are in.
 	protected bool StepOpenGroups(DZS_OpenJob j, float ms)
 	{
@@ -2052,25 +2073,33 @@ class DZS_ProjectsPlugin : DZS_Plugin
 			if (j.m_Step == 0)
 			{
 				j.m_File = j.m_OrderFile[j.m_Gi];
+				if (ReadsDirect(j))
+				{
+					j.m_Step = 2;
+					continue;
+				}
 				j.m_Chunks = DZS_Files.Read(DZS_LocalStore.Path(j.m_Src, j.m_File));
 				if (!j.m_Chunks)
 					j.m_Chunks = new array<string>();
-				j.m_Sum = new DZS_FileSum();
+				// only files of the project's own folder can change from outside; the working folder's need no checksum
+				j.m_Sum = null;
+				if (j.m_Src == j.m_Folder)
+					j.m_Sum = new DZS_FileSum();
 				j.m_Step = 1;
 				j.m_TRead += TickCount(0) - tk;
 				continue;
 			}
 			if (j.m_Step == 1)
 			{
-				int sumMs = left;
-				if (sumMs < 1)
-					sumMs = 1;
-				bool summed = j.m_Sum.Feed(j.m_Chunks, sumMs);
-				j.m_TSum += TickCount(0) - tk;
-				if (!summed)
-					continue;
-				if (j.m_Src == j.m_Folder)
+				if (j.m_Sum)
+				{
+					int sumMs = Math.Max(1, left);
+					bool summed = j.m_Sum.Feed(j.m_Chunks, sumMs);
+					j.m_TSum += TickCount(0) - tk;
+					if (!summed)
+						continue;
 					op.Remember(j.m_File, j.m_Sum.Result());
+				}
 				j.m_Fmt = m_Kernel.FormatForFile(j.m_File);
 				j.m_Reader = j.m_Fmt.BeginRead(j.m_Chunks);
 				j.m_Step = 2;
@@ -4075,7 +4104,8 @@ class DZS_ProjectsPlugin : DZS_Plugin
 	static const float SLICE_MS = 4;
 	// a save the user waits for (plan, check, writing the folder); backups in the background keep SLICE_MS
 	static const float SAVE_SLICE_MS = 12;
-	static const float OPEN_SLICE_MS = 20;
+	// the user waits behind the dialog: about 15 pictures a second are enough for its bar
+	static const float OPEN_SLICE_MS = 40;
 	protected DZS_StateSlicer m_Slice;
 	protected DZS_Instance m_SliceInst;
 	protected ref DZS_Json m_SliceHead;

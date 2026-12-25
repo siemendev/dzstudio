@@ -10,6 +10,10 @@ class DZS_WorkResult : Managed
 	// the project's loot entries and rows, with their text in the base
 	ref DZS_LootOrigin m_Origin = new DZS_LootOrigin();
 	string m_Error;
+	// groups whose objects go straight from the parsed project file to the spawner reader (by the group file, which then
+	// only marks the group): writing them as text to parse that again took most of a large project's opening
+	ref DZS_SrcDoc m_Doc;
+	ref map<string, ref DZS_SrcNode> m_Direct = new map<string, ref DZS_SrcNode>();
 }
 
 // Loot entries of a project file the loot editor does not take over at opening, so a save carries them over unchanged
@@ -536,6 +540,11 @@ class DZS_WorkBuild : DZS_Job
 	protected ref array<int> m_LootChangeAt = new array<int>();
 	protected ref DZS_Patcher m_Run;
 	protected ref DZS_JsonWriteSteps m_GroupText;
+	// the group being looked at for DZS_WorkResult.m_Direct: its objects in the parsed file, how far they are checked
+	protected DZS_SrcNode m_Objs;
+	protected int m_ObjAt = -1;
+	// ticks per phase, for the log
+	protected ref map<int, int> m_Ticks = new map<int, int>();
 	protected int m_T0;
 
 	void DZS_WorkBuild(string folder, array<string> chunks, string loadedMap, DZS_Issues issues)
@@ -559,6 +568,33 @@ class DZS_WorkBuild : DZS_Job
 	}
 
 	override bool Step(float ms)
+	{
+		int phase = m_Phase;
+		int c0 = TickCount(0);
+		bool done = StepPhases(ms);
+		int had = 0;
+		m_Ticks.Find(phase, had);
+		m_Ticks.Set(phase, had + TickCount(0) - c0);
+		if (done)
+			LogTicks();
+		return done;
+	}
+
+	// Work per phase (a slice crossing into the next counts to the first).
+	protected void LogTicks()
+	{
+		string line = "work folder: work ms";
+		array<string> names = {"parse", "root", "convert", "entries", "groups", "loot", "patch", "origins"};
+		for (int i = 0; i < names.Count(); i++)
+		{
+			int t = 0;
+			m_Ticks.Find(i, t);
+			line += " " + names[i] + " " + (t / 10000);
+		}
+		DZS_Log.Info(line + ", " + m_Result.m_Direct.Count() + " group(s) read directly");
+	}
+
+	protected bool StepPhases(float ms)
 	{
 		int t0 = TickCount(0);
 		while (m_Phase != DONE)
@@ -645,6 +681,7 @@ class DZS_WorkBuild : DZS_Job
 			m_Result.m_Error = "unreadable";
 			return;
 		}
+		m_Result.m_Doc = doc;
 		m_Convert = new DZS_SrcToJsonSteps(doc.m_Root);
 		m_Share = 0.2;
 		m_Phase = CONVERT;
@@ -736,14 +773,36 @@ class DZS_WorkBuild : DZS_Job
 				m_At++;
 				return true;
 			}
+			if (m_ObjAt < 0)
+			{
+				m_Objs = ObjectsOf(m_At, next.m_Id);
+				m_ObjAt = 0;
+			}
+			if (m_Objs)
+			{
+				if (!StepPlain(ms))
+					return false;
+				if (m_Objs)
+				{
+					TakeDirect(next);
+					return true;
+				}
+			}
 			m_GroupText = new DZS_JsonWriteSteps(DZS_WorkFolder.GroupRoot(next), true, 2);
 		}
 		if (!m_GroupText.Step(ms))
 			return false;
 		array<string> text = m_GroupText.Result();
 		m_GroupText = null;
-		DZS_PatchBlock b = m_Project.m_Blocks[m_At];
+		WriteGroup(m_Project.m_Blocks[m_At], text);
+		return true;
+	}
+
+	protected string WriteGroup(DZS_PatchBlock b, array<string> text)
+	{
 		m_At++;
+		m_ObjAt = -1;
+		m_Objs = null;
 		m_Share = 0.3 + 0.2 * m_At / Math.Max(1, m_Project.m_Blocks.Count());
 		string rel = DZS_WorkFolder.SpawnerPath(m_Slug, b.m_Id);
 		string full = m_Dir + "\\" + rel;
@@ -752,7 +811,82 @@ class DZS_WorkBuild : DZS_Job
 		DZS_Files.Write(full, text);
 		m_Paths.Set(b.m_Id, rel);
 		m_GroupFiles++;
+		return rel;
+	}
+
+	// The objects of block 'at' as they stand in the parsed file, null when the block there is another one or has none.
+	protected DZS_SrcNode ObjectsOf(int at, string id)
+	{
+		DZS_SrcNode blocks = m_Result.m_Doc.m_Root.Get("blocks");
+		if (!blocks || !blocks.IsArr() || at >= blocks.Count())
+			return null;
+		DZS_SrcNode block = blocks.m_Items[at];
+		DZS_SrcNode named = block.Get("id");
+		if (!named || named.m_Str != id)
+			return null;
+		DZS_SrcNode data = block.Get("data");
+		if (!data)
+			return null;
+		DZS_SrcNode objs = data.Get("objects");
+		if (!objs || !objs.IsArr())
+			return null;
+		return objs;
+	}
+
+	// Whether every object has only the game's own members, each once; anything else (extensions, members of other tools)
+	// goes the long way through the group file, which sorts it out. False while not all are checked.
+	protected bool StepPlain(float ms)
+	{
+		int t0 = TickCount(0);
+		while (m_ObjAt < m_Objs.Count())
+		{
+			if (!Plain(m_Objs.m_Items[m_ObjAt]))
+			{
+				m_Objs = null;
+				return true;
+			}
+			m_ObjAt++;
+			if ((m_ObjAt & 63) == 0 && DZS_Job.Over(t0, ms))
+				return false;
+		}
 		return true;
+	}
+
+	protected static bool Plain(DZS_SrcNode o)
+	{
+		if (!o.IsObj())
+			return false;
+		int seen = 0;
+		foreach (string k : o.m_Keys)
+		{
+			int bit = 0;
+			if (k == "name")
+				bit = 1;
+			else if (k == "pos")
+				bit = 2;
+			else if (k == "ypr")
+				bit = 4;
+			else if (k == "scale")
+				bit = 8;
+			else if (k == "enableCEPersistency")
+				bit = 16;
+			else if (k == "customString")
+				bit = 32;
+			if (bit == 0)
+				return false;
+			if ((seen & bit) != 0)
+				return false;
+			seen = seen | bit;
+		}
+		return true;
+	}
+
+	protected void TakeDirect(DZS_PatchBlock b)
+	{
+		DZS_SrcNode objs = m_Objs;
+		array<string> mark = {"The objects of this group were read from the project file.\n"};
+		string rel = WriteGroup(b, mark);
+		m_Result.m_Direct.Set(rel, objs);
 	}
 
 	// The base's loot files into the working folder and the patcher run on them for the project's loot.

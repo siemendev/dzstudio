@@ -189,10 +189,11 @@ class DZS_TerrDivert : DZS_PlaceDivert
 
 	override bool Place(DZS_Instance inst, string name, vector pos, vector ypr)
 	{
-		if (m_P.ZoneForClass(inst, name, pos))
-			return true;
+		// asked first: looking a class up reads every territory of the base
 		if (!GetGame().IsKindOf(name, "DZ_LightAI"))
 			return false;
+		if (m_P.ZoneForClass(inst, name, pos))
+			return true;
 		// an animal or infected is never a spawner object; without a territory of its kind nothing is placed
 		DZS_Log.Info("territories: no zone kind spawns " + name + ", nothing placed");
 		m_P.Kernel().GetScreen().ShowMessage("territories.class", "warning", DZS_Texts.Pick("Kein Gebiet der Basis lässt " + name + " spawnen — nichts platziert", "No territory of the base spawns " + name + " — nothing placed"), 6.0);
@@ -206,6 +207,8 @@ class DZS_TerrPlugin : DZS_Plugin
 	static const string TOOL = "territories";
 	static const string PANEL = "territories.zone";
 	static const string LIST = "territories.list";
+	// reading the base after the layer is switched on, per frame
+	static const float LOAD_MS = 20;
 
 	bool m_On;
 	string m_Sel;
@@ -225,6 +228,7 @@ class DZS_TerrPlugin : DZS_Plugin
 	protected ref DZS_TerrPanel m_Panel;
 	protected ref DZS_TerrList m_ListSrc;
 	protected ref DZS_TerrBase m_Base;
+	protected ref DZS_TerrLoad m_Load;
 	protected string m_BaseFor;
 	protected int m_ViewVer = -1;
 	protected int m_StateVer;
@@ -308,6 +312,7 @@ class DZS_TerrPlugin : DZS_Plugin
 	{
 		SetOn(false);
 		m_Base = null;
+		m_Load = null;
 		m_BaseFor = "";
 		m_ViewVer = -1;
 		if (inst)
@@ -349,15 +354,36 @@ class DZS_TerrPlugin : DZS_Plugin
 		return pp.Applier().LayerBase();
 	}
 
+	// The base of 'dir' is there; otherwise one slice of reading it.
+	protected bool ReadBase(string dir, float ms)
+	{
+		if (m_Base && dir == m_BaseFor)
+			return true;
+		if (!m_Load || m_Load.m_Dir != dir)
+			m_Load = new DZS_TerrLoad(dir);
+		DZS_TerrBase b = m_Load.Step(ms);
+		if (!b)
+			return false;
+		m_Base = b;
+		m_BaseFor = dir;
+		m_ViewVer = -1;
+		DZS_Log.Info("territories: base " + dir + ", " + b.m_Kinds.Count() + " kinds, " + b.m_Zones.Count() + " zones, read in " + m_Load.m_Frames + " frames, slowest " + m_Load.m_Slowest + " ms");
+		m_Load = null;
+		return true;
+	}
+
 	void View(DZS_Instance inst)
 	{
 		string dir = BaseDir();
-		if (!m_Base || dir != m_BaseFor)
+		if (!ReadBase(dir, LOAD_MS))
 		{
-			m_Base = DZS_TerrBase.Load(dir);
-			m_BaseFor = dir;
-			m_ViewVer = -1;
-			DZS_Log.Info("territories: base " + dir + ", " + m_Base.m_Kinds.Count() + " kinds, " + m_Base.m_Zones.Count() + " zones");
+			if (m_Zones.Count() > 0 || m_Kinds.Count() > 0)
+			{
+				m_Zones.Clear();
+				m_Kinds.Clear();
+				m_Gen++;
+			}
+			return;
 		}
 		if (m_ViewVer == m_StateVer)
 			return;
@@ -460,10 +486,9 @@ class DZS_TerrPlugin : DZS_Plugin
 
 	protected void LoadBase()
 	{
-		if (!m_Base || m_BaseFor != BaseDir())
+		string dir = BaseDir();
+		while (!ReadBase(dir, DZS_Job.ALL_AT_ONCE))
 		{
-			m_Base = DZS_TerrBase.Load(BaseDir());
-			m_BaseFor = BaseDir();
 		}
 	}
 
