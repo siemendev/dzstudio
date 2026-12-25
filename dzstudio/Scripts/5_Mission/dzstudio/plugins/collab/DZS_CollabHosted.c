@@ -220,7 +220,7 @@ class DZS_CollabHosted : Managed
 		p.m_RefProvider = DZS_CollabJ.S(r, "provider");
 		p.m_RefKey = DZS_CollabJ.S(r, "key");
 		p.m_Name = DZS_CollabJ.S(r, "name");
-		p.m_Map = DZS_CollabJ.S(r, "map");
+		p.m_Map = DZS_Maps.Key(DZS_CollabJ.S(r, "map"));
 		p.m_Manifest = DZS_CollabJ.S(r, "manifest");
 		if (p.m_Manifest == "")
 			p.m_Manifest = "manifest";
@@ -356,7 +356,7 @@ class DZS_CollabHosted : Managed
 				p.m_RefProvider = prov;
 				p.m_RefKey = key;
 				p.m_Name = DZS_CollabJ.S(e, "projectName");
-				p.m_Map = DZS_CollabJ.S(e, "map");
+				p.m_Map = DZS_Maps.Key(DZS_CollabJ.S(e, "map"));
 				p.m_Rev = DZS_CollabJ.S(e, "hostedRevision");
 				p.m_CanSave = DZS_CollabJ.B(e, "canSave");
 				p.m_Session = DZS_CollabJ.S(e, "sessionId");
@@ -475,7 +475,7 @@ class DZS_CollabHosted : Managed
 			return;
 		}
 		p.m_Name = r.S("projectName");
-		p.m_Map = r.S("map");
+		p.m_Map = DZS_Maps.Key(r.S("map"));
 		p.m_CanSave = r.B("canSave");
 		p.m_Session = r.S("sessionId");
 		p.m_Rev = r.S("hostedRevision");

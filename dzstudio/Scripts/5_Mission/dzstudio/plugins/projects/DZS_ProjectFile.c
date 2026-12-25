@@ -50,15 +50,15 @@ class DZS_Maps
 		return "";
 	}
 
-	static string KeyOfWorld(string world)
+	// Like FromFormat, but an unknown (modded) map stays as its world name in lower case.
+	static string Key(string raw)
 	{
-		array<string> keys = DZS_Maps.Keys();
-		foreach (string k : keys)
-		{
-			if (DZS_Maps.WorldOf(k) == world)
-				return k;
-		}
-		return "";
+		string k = FromFormat(raw);
+		if (k != "")
+			return k;
+		k = raw;
+		k.ToLower();
+		return k;
 	}
 
 	static string Display(string key)

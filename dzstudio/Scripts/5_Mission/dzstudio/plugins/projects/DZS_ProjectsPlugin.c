@@ -528,7 +528,7 @@ class DZS_ProjectsPlugin : DZS_Plugin
 	}
 
 	DZS_Kernel Kernel() { return m_Kernel; }
-	string LoadedMapKey() { return DZS_Maps.KeyOfWorld(m_World); }
+	string LoadedMapKey() { return DZS_Maps.FromFormat(m_World); }
 	DZS_Instance Shown() { return m_Kernel.GetShown(); }
 	bool IsHome() { return m_Kernel.GetScreen().IsHome(); }
 

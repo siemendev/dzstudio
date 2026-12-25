@@ -1271,13 +1271,7 @@ class DZS_CollabPlugin : DZS_Plugin
 
 	string MapKey()
 	{
-		string w = m_Kernel.GetWorld();
-		w.ToLower();
-		if (w == "chernarusplus")
-			return "chernarus";
-		if (w == "enoch")
-			return "livonia";
-		return w;
+		return DZS_Maps.Key(m_Kernel.GetWorld());
 	}
 
 	protected string ServerHead(DZS_CollabServer s)
@@ -3368,7 +3362,7 @@ class DZS_CollabPlugin : DZS_Plugin
 			l.m_Id = DZS_CollabJ.S(e, "sessionId");
 			l.m_Kind = DZS_CollabJ.S(e, "kind");
 			l.m_Project = DZS_CollabJ.S(e, "projectName");
-			l.m_Map = DZS_CollabJ.S(e, "map");
+			l.m_Map = DZS_Maps.Key(DZS_CollabJ.S(e, "map"));
 			l.m_Host = DZS_CollabJ.S(e.Get("host"), "name");
 			l.m_Count = DZS_CollabJ.I(e, "participants");
 			DZS_SrcNode href = e.Get("hostedRef");
@@ -3432,7 +3426,7 @@ class DZS_CollabPlugin : DZS_Plugin
 		string host = DZS_CollabJ.S(r.N("host"), "name");
 		string jsid = r.S("sessionId");
 		string jproj = r.S("projectName");
-		string jmap = r.S("map");
+		string jmap = DZS_Maps.Key(r.S("map"));
 		JoinSession(jsid, jproj, jmap, host);
 	}
 
@@ -3666,7 +3660,7 @@ class DZS_CollabPlugin : DZS_Plugin
 		m_S.m_CanSave = c.Get("canSave") == "1";
 		m_S.m_CanManage = c.Get("canManage") == "1";
 		m_S.m_Project = c.Get("project");
-		m_S.m_Map = c.Get("map");
+		m_S.m_Map = DZS_Maps.Key(c.Get("map"));
 		m_S.m_HostName = c.Get("host");
 		string after = c.Get("after");
 		m_S.m_After = after.ToInt();
