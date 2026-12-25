@@ -2,6 +2,7 @@
 - Selecting, duplicating and moving many objects no longer stops the picture. Dragging a rectangle over a project with 13,000 objects took two seconds per picture before; with everything selected the editor now runs smoothly, and moving everything stays usable.
 - Placing the first object of a session no longer stops the picture for more than half a second, and the Territories layer opens without a stop.
 - The player spawn figures no longer stop the picture for a second after a project opened.
+- Fixed: working together on Nasdara — sessions and hosted projects show and open the right map.
 
 0.15.1
 
